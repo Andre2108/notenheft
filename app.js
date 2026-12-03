@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.5.11';
+  const APP_VERSION = '7.6';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -2560,6 +2560,7 @@
       { value: String(nTodo), label: 'To-dos', tone: nTodo ? 'tdo' : 'tdo zero', action: 'scrollTo', data: 'data-target="w-todos"' },
       { value: String(ausH), label: 'fallen aus', tone: ausH ? 'aus' : 'aus zero', action: 'scrollTo', data: 'data-target="w-termine"' }
     ], true);
+    { const pl = S.device.planLast; if (pl && pl.ab >= addDaysISO(todayISO(), -14)) html += `<div class="btnrow"><button type="button" class="btn ${kmPlanDone(pl) ? '' : 'primary'}" data-action="planZuordnen">${icon('week')} ${kmPlanDone(pl) ? `Stundenplan ab ${fmtISO(pl.ab)}: Kurse prüfen` : `Neuer Stundenplan ab ${fmtISO(pl.ab)}: Kurse zuordnen`}</button></div>`; }
     html += `<div class="seg week-seg" id="w-plan"><button type="button" data-action="weekMode" data-m="grid" class="${S.weekMode !== 'list' ? 'on' : ''}">${icon('week')}<span>Stundenplan</span></button><button type="button" data-action="weekMode" data-m="list" class="${S.weekMode === 'list' ? 'on' : ''}">${icon('list')}<span>Tagesliste</span></button></div>`;
     html += S.weekMode === 'list' ? weekAgenda(ws) : planGrid(ws);
     // Countdown bis zur nächsten Prüfung je Kurs
@@ -3718,7 +3719,7 @@
         if (!S.data) return;
         seen[f.name] = seenKey; ch = true;
         if (p.reihenfolge) { kmOrderReport(kmOrderApply(p)); continue; }
-        if (p.stundenplan) { kmPlanReport(kmPlanApply(p), p); continue; }
+        if (p.stundenplan) { kmPlanReceived(p); continue; }
         if (!p.kalender && kmIsTest(p.id)) continue;
         if (p.kalender) kmCalReport(kmCalApply(p), p); else kmReport(kmProcess(p), p);
       }
@@ -3750,7 +3751,7 @@
       const raw = String(text || '').trim();
       const obj = await kmDecrypt(JSON.parse(raw.slice(raw.indexOf('{'))));
       if (obj && obj.format === 'km-kalender') { const c = kmCalCheck(obj); kmCalReport(kmCalApply(c), c, true); persistLocal(); render(); return true; }
-      if (obj && obj.format === 'km-stundenplan') { const c = kmPlanCheck(obj); kmPlanReport(kmPlanApply(c), c, true); persistLocal(); render(); return true; }
+      if (obj && obj.format === 'km-stundenplan') { const c = kmPlanCheck(obj); S.device.planLast = c; persistLocal(); await kmPlanAsk(c); return true; }
       if (obj && obj.format === 'km-reihenfolge') { kmOrderReport(kmOrderApply(kmOrderCheck(obj)), true); persistLocal(); render(); return true; }
       const p = kmCheck(obj);
       const r = kmProcess(p);
@@ -3834,62 +3835,84 @@
       }))
     };
   }
-  // Kurs zum Plan-Eintrag: Klasse („06c“ = „6c“ = „06c E“) und Fach (voller Name, Abkürzung oder Anfangsbuchstabe:
-  // „Englisch“ = „English“ = „E“). Nur bei genau einem Treffer – sonst lieber gar nicht.
+  // Kurs-Vorschlag zum Plan-Eintrag: Klasse („06c“ = „6c“ = „06c E“) und Fach (voller Name, Abkürzung oder Anfangsbuchstabe).
+  // Nur ein Vorschlag – zugeordnet wird erst, wenn du im Fenster „Neuer Stundenplan“ bestätigst.
   const kmPlanAuto = c => /^sp-/.test(c.id); // von 7.5.9/7.5.10 angelegt
-  function kmPlanFind(k, { auto = false } = {}) {
-    const kt = normKurs(k.kurs), fl = normKurs(k.fach).charAt(0);
-    const nameOk = c => { const n = normKurs(c.name); return !!n && (n === kt || n.startsWith(kt) || new RegExp('(^|[^0-9])' + kt.replace(/[^a-z0-9]/g, '')).test(n)); };
-    const extra = c => normKurs(c.name).replace(kt, ''); // Rest des Namens, z. B. „e“ bei „06c E“
-    const fachOk = c => fachMatch(c, k.fach) || (!!fl && (normKurs(c.subject).charAt(0) === fl || (!normKurs(c.subject) && extra(c).charAt(0) === fl)));
-    const all = classesSorted().filter(c => auto ? kmPlanAuto(c) : !kmPlanAuto(c)).filter(nameOk);
-    const pickOne = xs => xs.length === 1 ? xs[0] : null;
-    return pickOne(all.filter(c => fachMatch(c, k.fach))) || pickOne(all.filter(fachOk))
-      || (all.every(c => !normKurs(c.subject) && !extra(c)) ? pickOne(all) : null);
-  }
   const kmPlanHatDaten = cid => ['students', 'entries', 'assessments', 'obs', 'overrides'].some(m => live(S.data[m]).some(x => x.classId === cid));
-  function kmPlanApply(p) {
-    const vf = p.ab, dayBefore = addDaysISO(vf, -1), r = { kurse: [], ohne: [], beendet: [], angelegt: [], entfernt: [], offen: [] };
-    const ziel = new Map(), raum = new Map(), weg = [];
-    for (const k of p.kurse) {
-      const c = kmPlanFind(k);
-      const dup = kmPlanFind(k, { auto: true });
-      if (dup && (!c || dup.id !== c.id) && !kmPlanHatDaten(dup.id) && !weg.includes(dup)) weg.push(dup); // leerer Doppelkurs aus 7.5.9/7.5.10
-      if (!c) { r.ohne.push(`${k.kurs} ${k.fach}`.trim()); continue; }
+  const kmPlanKinder = cid => live(S.data.students).filter(x => x.classId === cid).length;
+  // Vergleich mit Ziffern (normKurs entfernt Ziffern: „06c“ und „07c“ wären beide „c“): „06c“ = „6c“, „Q1“ = „q1“
+  const spNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '').replace(/(^|\D)0+(?=\d)/g, '$1');
+  function kmPlanGuess(k) {
+    const kt = spNorm(k.kurs), kf = spNorm(k.fach), fl = kf.charAt(0);
+    if (!kt) return null;
+    const nameOk = c => { const n = spNorm(c.name); return n === kt || (n.startsWith(kt) && !/^\d/.test(n.slice(kt.length))); }; // „6c“, „6ce“, „q1lk“ – nicht „6c“ für „16c“ oder „q1“ für „q12“
+    const fachVoll = c => { const a = spNorm(c.subject); return !!(a && kf) && (a === kf || a.startsWith(kf) || kf.startsWith(a)); };
+    const fachOk = c => fachVoll(c) || (!!fl && (spNorm(c.subject).charAt(0) === fl || (!spNorm(c.subject) && spNorm(c.name).slice(kt.length).charAt(0) === fl)));
+    const cs = classesSorted().filter(c => nameOk(c) && fachOk(c));
+    cs.sort((x, y) => (fachVoll(y) - fachVoll(x)) || (kmPlanAuto(x) - kmPlanAuto(y)) || (kmPlanKinder(y.id) - kmPlanKinder(x.id)));
+    return cs[0] || null;
+  }
+  const kmPlanDone = p => { const r = S.data.prefs?.['sp-' + p.ab]; return r && !r.deleted && (r.stand || 0) >= p.stand ? r : null; };
+  const kmPlanZeiten = k => k.slots.map(x => `${WD[x.wd - 1]} ${x.from === x.to ? x.from : x.from + '–' + x.to}`).join(', ');
+  // Fenster: jede Zeile des neuen Plans einem Kurs zuordnen (vorgewählt), dann übernehmen
+  async function kmPlanAsk(p) {
+    if (!p) return;
+    const done = kmPlanDone(p), cs = classesSorted();
+    const opts = sel => `<option value="">– nicht übernehmen –</option>` + cs.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(clsLabel(c))}${kmPlanKinder(c.id) ? ` (${plural(kmPlanKinder(c.id), 'Kind', 'Kinder')})` : ' (ohne Kinder)'}</option>`).join('');
+    const pre = p.kurse.map((k, i) => { const m = done?.map?.[i]; if (m !== undefined) return S.data.classes[m] && !S.data.classes[m].deleted ? m : ''; const g = kmPlanGuess(k); return g ? g.id : ''; });
+    const map = await openModal({
+      title: `Neuer Stundenplan ab ${fmtISO(p.ab)}`,
+      body: `<p class="muted small">Bitte prüfen, welcher Kurs zu welcher Zeile gehört. Bis ${fmtISO(addDaysISO(p.ab, -1))} gilt der alte Plan weiter. Kurse, die hier nicht ausgewählt sind, behalten ihren bisherigen Stundenplan.</p>
+        ${p.kurse.map((k, i) => `<label class="field"><span><strong>${esc(k.kurs)} ${esc(k.fach)}</strong> · ${esc(kmPlanZeiten(k))}${k.raum ? ' · ' + esc(k.raum) : ''}</span><select id="sp-${i}">${opts(pre[i])}</select></label>`).join('')}`,
+      actions: [{ label: 'Später', value: null }, { label: 'Übernehmen', cls: 'primary', run: root => p.kurse.map((k, i) => root.querySelector('#sp-' + i).value) }]
+    });
+    if (!map) return;
+    kmPlanReport(kmPlanApply(p, map), p);
+    persistLocal(); render();
+  }
+  function kmPlanApply(p, map) {
+    const vf = p.ab, dayBefore = addDaysISO(vf, -1), r = { kurse: [], ohne: [], entfernt: [], offen: [] };
+    const ziel = new Map(), raum = new Map();
+    p.kurse.forEach((k, i) => {
+      const c = map[i] && S.data.classes[map[i]];
+      if (!c || c.deleted) { r.ohne.push(`${k.kurs} ${k.fach}`.trim()); return; }
       ziel.set(c.id, (ziel.get(c.id) || []).concat(k.slots.map(s => Object.assign({}, s, { validFrom: vf }))));
       if (k.raum && !raum.has(c.id)) raum.set(c.id, k.raum);
       if (!r.kurse.includes(c)) r.kurse.push(c);
-    }
-    const plan = c => {
-      const alt = (c.slots || []).filter(x => !x.validFrom || x.validFrom < vf).map(x => (!x.validTo || x.validTo > dayBefore) ? Object.assign({}, x, { validTo: dayBefore }) : x);
-      return alt.concat(ziel.get(c.id) || []);
-    };
-    // Nicht zugeordnete Kurse behalten ihren Plan: ein früher hier zum Vortag beendeter Plan wird wieder geöffnet
-    const wieder = c => { const sl = c.slots || []; return sl.some(x => x.validFrom === vf) ? sl : sl.map(x => { if (x.validTo !== dayBefore) return x; const y = Object.assign({}, x); delete y.validTo; return y; }); };
+    });
+    // leere Doppelkurse aus 7.5.9/7.5.10, die nicht ausgewählt wurden, wieder entfernen
+    const weg = live(S.data.classes).filter(c => kmPlanAuto(c) && !ziel.has(c.id) && !kmPlanHatDaten(c.id));
+    const plan = c => (c.slots || []).filter(x => !x.validFrom || x.validFrom < vf).map(x => (!x.validTo || x.validTo > dayBefore) ? Object.assign({}, x, { validTo: dayBefore }) : x).concat(ziel.get(c.id) || []);
+    // nicht ausgewählte Kurse: alter Plan bleibt (ein früher hier zum Vortag beendeter Plan wird wieder geöffnet, neue Stunden ab dem Datum entfernt)
+    const bleibt = c => (c.slots || []).filter(x => x.validFrom !== vf).map(x => { if (x.validTo !== dayBefore) return x; const y = Object.assign({}, x); delete y.validTo; return y; });
     const neu = new Map();
     for (const c of live(S.data.classes)) {
       if (weg.includes(c)) continue;
-      const sl = ziel.has(c.id) ? plan(c) : wieder(c);
+      const sl = ziel.has(c.id) ? plan(c) : bleibt(c);
       if (JSON.stringify(sl) !== JSON.stringify(c.slots || [])) { neu.set(c.id, sl); if (!ziel.has(c.id)) r.offen.push(c); }
     }
     r.entfernt = weg;
-    if (!neu.size && !weg.length) return Object.assign(r, { neu: false });
     commit(d => {
       const t = now();
       for (const [id, slots] of neu) d.classes[id] = Object.assign({}, d.classes[id], { slots }, raum.has(id) ? { room: raum.get(id) } : {}, { updatedAt: t });
       for (const c of weg) d.classes[c.id] = { id: c.id, deleted: true, updatedAt: t };
+      if (!d.prefs) d.prefs = {};
+      d.prefs['sp-' + p.ab] = { id: 'sp-' + p.ab, stand: p.stand, map: map.slice(), updatedAt: t };
     });
     untisCache = null;
-    return Object.assign(r, { neu: true });
+    return r;
   }
-  function kmPlanReport(r, p, loud = false) {
-    if (!r.neu && !loud) return;
-    const ab = fmtISO(p.ab);
-    let msg = r.neu ? `Neuer Stundenplan ab ${ab} übernommen: ${plural(r.kurse.length, 'Kurs', 'Kurse')}` : `Stundenplan ab ${ab} war schon eingetragen`;
-    if (r.entfernt.length) msg += ` · doppelt angelegt und wieder entfernt: ${r.entfernt.map(clsLabel).join(', ')}`;
-    if (r.offen.length) msg += ` · alter Plan bleibt: ${r.offen.map(clsLabel).join(', ')}`;
-    if (r.ohne.length) msg += ` · ohne Kurs im Notenheft: ${r.ohne.join(', ')}`;
+  function kmPlanReport(r, p) {
+    let msg = `Stundenplan ab ${fmtISO(p.ab)} übernommen: ${r.kurse.map(clsLabel).join(', ') || 'kein Kurs'}`;
+    if (r.ohne.length) msg += ` · nicht übernommen: ${r.ohne.join(', ')}`;
+    if (r.entfernt.length) msg += ` · leere Doppelkurse entfernt: ${r.entfernt.map(clsLabel).join(', ')}`;
     toast(msg, { ms: 9000 });
+  }
+  function kmPlanReceived(p) { // aus dem Eingang: merken und – falls noch nicht bestätigt – zum Zuordnen fragen
+    S.device.planLast = p; persistLocal();
+    if (kmPlanDone(p)) return;
+    if ($('#modal-root')?.innerHTML) return toast(`Neuer Stundenplan ab ${fmtISO(p.ab)} – unter Plan „Kurse zuordnen“ antippen.`, { ms: 7000 });
+    kmPlanAsk(p);
   }
   function kmCalCheck(p) {
     if (!p || p.format !== 'km-kalender' || !/^[a-z0-9_-]{1,30}$/.test(p.quelle || '') || !['schule', 'privat', 'untis'].includes(p.art) || !Array.isArray(p.termine))
@@ -6535,6 +6558,7 @@
     makeSetupCode() { makeSetupCode(); },
     kmCode() { kmShowCode().catch(e => toast(e.message, { error: true })); },
     kmPaste() { kmPasteDialog(); },
+    planZuordnen() { kmPlanAsk(S.device.planLast); },
     pushOn() { pushEnable(); },
     kmAsk(d) { kmAskDialog(d.eid); },
     calHide(d) {
