@@ -1815,3 +1815,9 @@ body.ksearching .main { padding-bottom: 70vh; }
 .ck-nav .ck-greet { flex: 1; min-width: 0; margin: 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-nav .icon-btn { flex: none; }
 .ck-nav .btn.small { flex: none; background: var(--head-2); border-color: var(--head-line); color: var(--head-text); }
+
+/* Plan: kleiner Link „Stundenplan prüfen“ unter dem Raster */
+.plan-check { display: flex; justify-content: flex-end; margin: 4px 2px 0; }
+.plan-check .link { font-size: 13px; font-weight: 500; color: var(--muted); padding: 4px 2px; }
+.plan-check .link .i { width: 14px; height: 14px; }
+.plan-check .link.offen { color: var(--accent); }

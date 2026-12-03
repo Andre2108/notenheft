@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6';
+  const APP_VERSION = '7.6.1';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -2560,9 +2560,9 @@
       { value: String(nTodo), label: 'To-dos', tone: nTodo ? 'tdo' : 'tdo zero', action: 'scrollTo', data: 'data-target="w-todos"' },
       { value: String(ausH), label: 'fallen aus', tone: ausH ? 'aus' : 'aus zero', action: 'scrollTo', data: 'data-target="w-termine"' }
     ], true);
-    { const pl = S.device.planLast; if (pl && pl.ab >= addDaysISO(todayISO(), -14)) html += `<div class="btnrow"><button type="button" class="btn ${kmPlanDone(pl) ? '' : 'primary'}" data-action="planZuordnen">${icon('week')} ${kmPlanDone(pl) ? `Stundenplan ab ${fmtISO(pl.ab)}: Kurse prüfen` : `Neuer Stundenplan ab ${fmtISO(pl.ab)}: Kurse zuordnen`}</button></div>`; }
     html += `<div class="seg week-seg" id="w-plan"><button type="button" data-action="weekMode" data-m="grid" class="${S.weekMode !== 'list' ? 'on' : ''}">${icon('week')}<span>Stundenplan</span></button><button type="button" data-action="weekMode" data-m="list" class="${S.weekMode === 'list' ? 'on' : ''}">${icon('list')}<span>Tagesliste</span></button></div>`;
     html += S.weekMode === 'list' ? weekAgenda(ws) : planGrid(ws);
+    { const pl = S.device.planLast; if (pl) html += `<div class="plan-check"><button type="button" class="link ${kmPlanDone(pl) ? '' : 'offen'}" data-action="planZuordnen" title="Neuer Stundenplan ab ${fmtISO(pl.ab)}: Kurse zuordnen">${icon('week')} ${kmPlanDone(pl) ? 'Stundenplan prüfen' : 'Stundenplan zuordnen'}</button></div>`; }
     // Countdown bis zur nächsten Prüfung je Kurs
     const rows = cs.map(c => ({ c, e: nextExamOf(c.id, addDaysISO(t, -1)) })).filter(x => x.e);
     html += `<section class="section" id="w-pruef"><div class="section-head"><h2>${picto('pruefung', 'sm')} Stunden bis zur Prüfung</h2></div>
@@ -3612,7 +3612,8 @@
     };
   }
   // „06c“ = „6c“, „Q1-E-LK“ = „Q1 E LK“
-  const normKurs = s => normName(s).replace(/[^a-z0-9]+/g, '').replace(/(^|\D)0+(?=\d)/g, '$1');
+  // Mit Ziffern vergleichen (normName entfernt Ziffern – dann wären „06c“ und „07c“ beide „c“)
+  const normKurs = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '').replace(/(^|\D)0+(?=\d)/g, '$1');
   const fachMatch = (c, fach) => { const a = normKurs(c.subject), b = normKurs(fach); return !!(a && b) && (a === b || a.startsWith(b) || b.startsWith(a)); };
   function kmFindClass(p) {
     const cs = classesSorted();
@@ -3840,8 +3841,7 @@
   const kmPlanAuto = c => /^sp-/.test(c.id); // von 7.5.9/7.5.10 angelegt
   const kmPlanHatDaten = cid => ['students', 'entries', 'assessments', 'obs', 'overrides'].some(m => live(S.data[m]).some(x => x.classId === cid));
   const kmPlanKinder = cid => live(S.data.students).filter(x => x.classId === cid).length;
-  // Vergleich mit Ziffern (normKurs entfernt Ziffern: „06c“ und „07c“ wären beide „c“): „06c“ = „6c“, „Q1“ = „q1“
-  const spNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '').replace(/(^|\D)0+(?=\d)/g, '$1');
+  const spNorm = normKurs;
   function kmPlanGuess(k) {
     const kt = spNorm(k.kurs), kf = spNorm(k.fach), fl = kf.charAt(0);
     if (!kt) return null;
