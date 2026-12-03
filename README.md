@@ -1,6 +1,12 @@
-# Notenheft 7.5.10 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.5.11 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.5.11 – Stundenplan-Übernahme repariert
+
+- Vorhandene Kurse werden sicher erkannt: Klasse „06c“ = „6c“ = „06c E“, Fach als voller Name, Abkürzung oder Anfangsbuchstabe („Englisch“, „English“, „E“).
+- Kein Kurs wird mehr beendet oder neu angelegt. Ein Kurs, der nicht erkannt wird, behält seinen bisherigen Stundenplan, und die Meldung nennt ihn.
+- Repariert: 06c Englisch und 07c Englisch hatten durch 7.5.8 ihren Plan zum 06.12. verloren. Ein von 7.5.9/7.5.10 doppelt angelegter, leerer Kurs wird wieder entfernt.
 
 ## Neu in Version 7.5.10 – Stundenplan nach Update neu lesen
 
