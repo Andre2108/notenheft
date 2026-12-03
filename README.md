@@ -1,6 +1,10 @@
-# Notenheft 7.5.9 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.5.10 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.5.10 – Stundenplan nach Update neu lesen
+
+- Eine Stundenplan-Datei aus dem Eingang wird nach jedem App-Update noch einmal gelesen. So kommt eine Neuerung (z. B. neue Kurse anlegen) auch an, wenn das Gerät die Datei schon mit einer älteren Version gesehen hatte.
 
 ## Neu in Version 7.5.9 – Neue Kurse aus dem Stundenplan
 

@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.5.9';
+  const APP_VERSION = '7.5.10';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -3701,7 +3701,9 @@
       const seen = S.device.kmSeen || (S.device.kmSeen = {});
       let ch = false;
       for (const f of files) {
-        if (!/\.json$/i.test(f.name) || seen[f.name] === f.sha) continue;
+        // Stundenplan-Dateien nach jedem App-Update erneut lesen (Anwenden ist wiederholbar) – eine ältere Version könnte sie unvollständig übernommen haben
+        const seenKey = /^stundenplan-/i.test(f.name) ? f.sha + '|' + APP_VERSION : f.sha;
+        if (!/\.json$/i.test(f.name) || seen[f.name] === seenKey) continue;
         let p;
         try {
           const got = await GH.get(Object.assign({}, g, { path: f.path }));
@@ -3710,11 +3712,11 @@
           p = obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
         } catch (e) {
           console.warn('Klausurmanager-Eingang', f.name, e.message);
-          if (e.code === 'KM_KEY') { seen[f.name] = f.sha; ch = true; }
+          if (e.code === 'KM_KEY') { seen[f.name] = seenKey; ch = true; }
           continue;
         }
         if (!S.data) return;
-        seen[f.name] = f.sha; ch = true;
+        seen[f.name] = seenKey; ch = true;
         if (p.reihenfolge) { kmOrderReport(kmOrderApply(p)); continue; }
         if (p.stundenplan) { kmPlanReport(kmPlanApply(p), p); continue; }
         if (!p.kalender && kmIsTest(p.id)) continue;
