@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.5.8';
+  const APP_VERSION = '7.5.9';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -3826,7 +3826,7 @@
     return {
       stundenplan: true, ab: p.ab, stand: Number(p.stand) || now(), ende: p.ende !== false,
       kurse: p.kurse.filter(k => k && typeof k.kurs === 'string' && Array.isArray(k.stunden)).slice(0, 60).map(k => ({
-        kurs: k.kurs.trim().slice(0, 40), fach: String(k.fach || '').trim().slice(0, 40), raum: String(k.raum || '').trim().slice(0, 20),
+        kurs: k.kurs.trim().slice(0, 40), fach: String(k.fach || '').trim().slice(0, 40), anlegen: !!k.anlegen, raum: String(k.raum || '').trim().slice(0, 20),
         slots: k.stunden.map(s => ({ wd: +s.tag, from: +s.von, to: +(s.bis ?? s.von), room: String(s.raum ?? k.raum ?? '').trim().slice(0, 20) }))
           .filter(s => s.wd >= 1 && s.wd <= 5 && s.from >= 1 && s.to >= s.from && s.to <= 14)
       }))
@@ -3841,12 +3841,21 @@
     return cands.length === 1 ? cands[0] : null;
   }
   function kmPlanApply(p) {
-    const vf = p.ab, dayBefore = addDaysISO(vf, -1), r = { kurse: [], ohne: [], beendet: [] };
-    const ziel = new Map();
+    const vf = p.ab, dayBefore = addDaysISO(vf, -1), r = { kurse: [], ohne: [], beendet: [], angelegt: [] };
+    const kmPlanNeu = k => { // Kurs, den es im Notenheft noch nicht gibt (z. B. bisher nur Vertretung) – feste ID, damit ein zweites Gerät keinen doppelten anlegt
+      const id = 'sp-' + normKurs(k.kurs) + '-' + normKurs(k.fach);
+      if (S.data.classes[id]) return null; // gelöscht: nicht wieder anlegen
+      const level = guessLevel(k.kurs), used = live(S.data.classes).map(c => c.color).concat(r.angelegt.map(c => c.color));
+      const c = { id, name: k.kurs, subject: k.fach, room: k.raum || '', color: COLORS.find(x => !used.includes(x)) || COLORS[used.length % COLORS.length], slots: [], level, vocab: level === 'SI' && /englisch|franz|latein|spanisch/i.test(k.fach), updatedAt: now() };
+      r.angelegt.push(c);
+      return c;
+    };
+    const ziel = new Map(), raum = new Map();
     for (const k of p.kurse) {
-      const c = kmPlanFind(k);
+      const c = kmPlanFind(k) || (k.anlegen && kmPlanNeu(k));
       if (!c) { r.ohne.push(`${k.kurs} ${k.fach}`.trim()); continue; }
       ziel.set(c.id, (ziel.get(c.id) || []).concat(k.slots.map(s => Object.assign({}, s, { validFrom: vf }))));
+      if (k.raum && !raum.has(c.id)) raum.set(c.id, k.raum);
       if (!r.kurse.includes(c)) r.kurse.push(c);
     }
     const neu = cid => (ziel.get(cid) || []);
@@ -3854,15 +3863,15 @@
       const alt = (c.slots || []).filter(x => !x.validFrom || x.validFrom < vf).map(x => (!x.validTo || x.validTo > dayBefore) ? Object.assign({}, x, { validTo: dayBefore }) : x);
       return alt.concat(neu(c.id));
     };
+    if (r.angelegt.length) commit(d => { for (const c of r.angelegt) d.classes[c.id] = c; });
     const betroffen = live(S.data.classes).filter(c => ziel.has(c.id) || (p.ende && (c.slots || []).some(x => !x.validTo || x.validTo >= vf)));
     const aenderung = betroffen.filter(c => JSON.stringify(plan(c)) !== JSON.stringify(c.slots || []));
     r.beendet = betroffen.filter(c => !ziel.has(c.id));
-    if (!aenderung.length) return Object.assign(r, { neu: false });
+    if (!aenderung.length && !r.angelegt.length) return Object.assign(r, { neu: false });
     commit(d => {
       const t = now();
       for (const c of aenderung) {
-        const k = p.kurse.find(x => kmPlanFind(x) === c);
-        d.classes[c.id] = Object.assign({}, d.classes[c.id], { slots: plan(c) }, k && k.raum ? { room: k.raum } : {}, { updatedAt: t });
+        d.classes[c.id] = Object.assign({}, d.classes[c.id], { slots: plan(c) }, raum.has(c.id) ? { room: raum.get(c.id) } : {}, { updatedAt: t });
       }
     });
     untisCache = null;
@@ -3872,6 +3881,7 @@
     if (!r.neu && !loud) return;
     const ab = fmtISO(p.ab);
     let msg = r.neu ? `Neuer Stundenplan ab ${ab} übernommen: ${plural(r.kurse.length, 'Kurs', 'Kurse')}` : `Stundenplan ab ${ab} war schon eingetragen`;
+    if (r.angelegt.length) msg += ` · neu angelegt: ${r.angelegt.map(clsLabel).join(', ')} (Kinder: Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“)`;
     if (r.beendet.length) msg += ` · nicht mehr im Plan: ${r.beendet.map(clsLabel).join(', ')}`;
     if (r.ohne.length) msg += ` · ohne Kurs im Notenheft: ${r.ohne.join(', ')}`;
     toast(msg, { ms: 9000 });

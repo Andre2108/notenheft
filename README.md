@@ -1,6 +1,10 @@
-# Notenheft 7.5.8 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.5.9 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.5.9 – Neue Kurse aus dem Stundenplan
+
+- Steht im neuen Stundenplan ein Kurs, den es im Notenheft noch nicht gibt (z. B. eine Klasse, die bisher nur Vertretung war), legt das Notenheft ihn an. Die Kinder kommen über Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.
 
 ## Neu in Version 7.5.8 – Neuer Stundenplan über den Eingang
 
