@@ -1,6 +1,11 @@
-# Notenheft 7.5.7 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.5.8 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.5.8 – Neuer Stundenplan über den Eingang
+
+- **Neuer Stundenplan „gültig ab“ ohne Excel:** Untis-Stundenplan als Screenshot an Claude schicken. Claude legt ihn verschlüsselt als `eingang/stundenplan-<Datum>.json` ins Daten-Repo, und das Notenheft übernimmt ihn beim nächsten Abgleich von selbst. Bis zum Vortag gilt der alte Plan weiter, ab dem Datum der neue (wie beim Import der Ganzjahresplanung). Kurse, die im neuen Plan fehlen, enden am Vortag. Stunden ohne passenden Kurs (z. B. LW, GD) bleiben wie bisher Sache von WebUntis.
+- Eine Meldung nennt die übernommenen Kurse, die beendeten Kurse und die Stunden ohne Kurs im Notenheft.
 
 ## Neu in Version 7.5.7 – Kursfarben für den PC
 

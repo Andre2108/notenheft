@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.5.7';
+  const APP_VERSION = '7.5.8';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -3707,7 +3707,7 @@
           const got = await GH.get(Object.assign({}, g, { path: f.path }));
           if (!got) continue;
           const obj = await kmDecrypt(got.blob);
-          p = obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : kmCheck(obj);
+          p = obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
         } catch (e) {
           console.warn('Klausurmanager-Eingang', f.name, e.message);
           if (e.code === 'KM_KEY') { seen[f.name] = f.sha; ch = true; }
@@ -3716,6 +3716,7 @@
         if (!S.data) return;
         seen[f.name] = f.sha; ch = true;
         if (p.reihenfolge) { kmOrderReport(kmOrderApply(p)); continue; }
+        if (p.stundenplan) { kmPlanReport(kmPlanApply(p), p); continue; }
         if (!p.kalender && kmIsTest(p.id)) continue;
         if (p.kalender) kmCalReport(kmCalApply(p), p); else kmReport(kmProcess(p), p);
       }
@@ -3747,6 +3748,7 @@
       const raw = String(text || '').trim();
       const obj = await kmDecrypt(JSON.parse(raw.slice(raw.indexOf('{'))));
       if (obj && obj.format === 'km-kalender') { const c = kmCalCheck(obj); kmCalReport(kmCalApply(c), c, true); persistLocal(); render(); return true; }
+      if (obj && obj.format === 'km-stundenplan') { const c = kmPlanCheck(obj); kmPlanReport(kmPlanApply(c), c, true); persistLocal(); render(); return true; }
       if (obj && obj.format === 'km-reihenfolge') { kmOrderReport(kmOrderApply(kmOrderCheck(obj)), true); persistLocal(); render(); return true; }
       const p = kmCheck(obj);
       const r = kmProcess(p);
@@ -3815,6 +3817,64 @@
   function kmOrderReport(r, manuell) {
     if (r.kurse) toast(`Reihenfolge wie in der Kürzel-Tabelle: ${plural(r.kurse, 'Kurs', 'Kurse')} neu sortiert${r.ohne ? ` · ${plural(r.ohne, 'Kind', 'Kinder')} ohne Kürzel (Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“)` : ''}`, { ms: 6000 });
     else if (manuell) toast('Reihenfolge war schon aktuell');
+  }
+  /* ---------- Neuer Stundenplan „gültig ab“ (z. B. von Claude aus einem Untis-Screenshot) ----------
+     Wie beim Import der Ganzjahresplanung: Bis zum Vortag gilt der alte Plan weiter, ab „ab“ der neue.
+     Mehrfach anwenden (zweites Gerät) ändert nichts. */
+  function kmPlanCheck(p) {
+    if (!p || p.format !== 'km-stundenplan' || !/^\d{4}-\d{2}-\d{2}$/.test(p.ab || '') || !Array.isArray(p.kurse)) throw new Error('Die Stundenplan-Datei ist unvollständig.');
+    return {
+      stundenplan: true, ab: p.ab, stand: Number(p.stand) || now(), ende: p.ende !== false,
+      kurse: p.kurse.filter(k => k && typeof k.kurs === 'string' && Array.isArray(k.stunden)).slice(0, 60).map(k => ({
+        kurs: k.kurs.trim().slice(0, 40), fach: String(k.fach || '').trim().slice(0, 40), raum: String(k.raum || '').trim().slice(0, 20),
+        slots: k.stunden.map(s => ({ wd: +s.tag, from: +s.von, to: +(s.bis ?? s.von), room: String(s.raum ?? k.raum ?? '').trim().slice(0, 20) }))
+          .filter(s => s.wd >= 1 && s.wd <= 5 && s.from >= 1 && s.to >= s.from && s.to <= 14)
+      }))
+    };
+  }
+  function kmPlanFind(k) {
+    const n = normKurs(k.kurs);
+    let cands = classesSorted().filter(c => { const m = normKurs(c.name); return m && (m === n || m.startsWith(n)); });
+    const f = cands.filter(c => fachMatch(c, k.fach));
+    cands = f.length ? f : cands.filter(c => !normKurs(c.subject));
+    if (cands.length > 1) { const exact = cands.filter(c => normKurs(c.name) === n); if (exact.length) cands = exact; }
+    return cands.length === 1 ? cands[0] : null;
+  }
+  function kmPlanApply(p) {
+    const vf = p.ab, dayBefore = addDaysISO(vf, -1), r = { kurse: [], ohne: [], beendet: [] };
+    const ziel = new Map();
+    for (const k of p.kurse) {
+      const c = kmPlanFind(k);
+      if (!c) { r.ohne.push(`${k.kurs} ${k.fach}`.trim()); continue; }
+      ziel.set(c.id, (ziel.get(c.id) || []).concat(k.slots.map(s => Object.assign({}, s, { validFrom: vf }))));
+      if (!r.kurse.includes(c)) r.kurse.push(c);
+    }
+    const neu = cid => (ziel.get(cid) || []);
+    const plan = c => {
+      const alt = (c.slots || []).filter(x => !x.validFrom || x.validFrom < vf).map(x => (!x.validTo || x.validTo > dayBefore) ? Object.assign({}, x, { validTo: dayBefore }) : x);
+      return alt.concat(neu(c.id));
+    };
+    const betroffen = live(S.data.classes).filter(c => ziel.has(c.id) || (p.ende && (c.slots || []).some(x => !x.validTo || x.validTo >= vf)));
+    const aenderung = betroffen.filter(c => JSON.stringify(plan(c)) !== JSON.stringify(c.slots || []));
+    r.beendet = betroffen.filter(c => !ziel.has(c.id));
+    if (!aenderung.length) return Object.assign(r, { neu: false });
+    commit(d => {
+      const t = now();
+      for (const c of aenderung) {
+        const k = p.kurse.find(x => kmPlanFind(x) === c);
+        d.classes[c.id] = Object.assign({}, d.classes[c.id], { slots: plan(c) }, k && k.raum ? { room: k.raum } : {}, { updatedAt: t });
+      }
+    });
+    untisCache = null;
+    return Object.assign(r, { neu: true });
+  }
+  function kmPlanReport(r, p, loud = false) {
+    if (!r.neu && !loud) return;
+    const ab = fmtISO(p.ab);
+    let msg = r.neu ? `Neuer Stundenplan ab ${ab} übernommen: ${plural(r.kurse.length, 'Kurs', 'Kurse')}` : `Stundenplan ab ${ab} war schon eingetragen`;
+    if (r.beendet.length) msg += ` · nicht mehr im Plan: ${r.beendet.map(clsLabel).join(', ')}`;
+    if (r.ohne.length) msg += ` · ohne Kurs im Notenheft: ${r.ohne.join(', ')}`;
+    toast(msg, { ms: 9000 });
   }
   function kmCalCheck(p) {
     if (!p || p.format !== 'km-kalender' || !/^[a-z0-9_-]{1,30}$/.test(p.quelle || '') || !['schule', 'privat', 'untis'].includes(p.art) || !Array.isArray(p.termine))
