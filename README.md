@@ -1,6 +1,14 @@
-# Notenheft 7.6.1 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.6.2 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.6.2 – Cockpit übersichtlicher
+
+- **Kopf:** Datum groß, darunter „Morgen · KW 49“ (bzw. die Begrüßung). Stunden, Ausfälle und der Ferien-Countdown stehen als Pillen, die umbrechen – die Zeile läuft nicht mehr aus dem Bildschirm.
+- **Ausfälle in Stunden gezählt:** „Unterricht entfällt (4 Std.)“ bzw. „3 Stunden · 2 Std. entfallen“ statt „0 Stunden · 2 Ausfälle“.
+- **Stundenstreifen:** Doppelstunden als ein Block, ausgefallene Stunden schraffiert. Gleiche Gründe stehen in einer Zeile: „1.–2. und 5.–6. Std. entfallen – Unterrichtsgang Herne“.
+- **Termine des Tages als Liste mit Zeitspalte** (ganztägig zuerst, dann nach Uhrzeit, Farbpunkt je Art). Ausfälle, die an einem Termin hängen, stehen nicht mehr einzeln da, sondern beim Termin („06c · ersetzt 4 Stunden“).
+- **Demnächst:** Datum als linke Spalte, ganze Zeile antippbar, Kurs im Titel, verknüpfte Ausfälle beim Termin. „noch 0 Unterrichtsstunden“ heißt jetzt „keine Stunde mehr davor“.
 
 ## Neu in Version 7.6.1 – Klausurmanager unterscheidet 06c und 07c, kleiner Link im Plan
 

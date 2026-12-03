@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6.1';
+  const APP_VERSION = '7.6.2';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -2068,25 +2068,40 @@
     const ls = lessonsOn(t).filter(l => !l.away), fr = untisFremd(t);
     const maxP = Math.max(8, ...ls.map(l => l.to), ...fr.map(x => x.to));
     const cells = [], notes = [];
-    for (let p = 1; p <= maxP; p++) {
+    for (let p = 1; p <= maxP;) {
       const l = ls.find(x => x.from <= p && p <= x.to && !x.cancelled) || ls.find(x => x.from <= p && p <= x.to);
       const v = (!l || l.cancelled) && fr.find(x => x.from <= p && p <= x.to);
+      // Doppelstunden als EIN Block; ein ausgefallener Block endet vor einer Vertretung, die in ihn fällt
+      let end = v ? Math.min(v.to, maxP) : l ? Math.min(l.to, maxP) : p;
+      if (!v && l && l.cancelled) for (let q = p + 1; q <= end; q++) if (fr.some(x => x.from <= q && q <= x.to)) { end = q - 1; break; }
+      const nr = end > p ? `${p}–${end}` : String(p), span = end > p ? ` style="grid-column:span ${end - p + 1}"` : '';
       if (v) { // Vertretung bzw. Untis-Stunde ohne eigenen Kurs – Antippen öffnet Details/Mehrarbeit
-        cells.push(`<button type="button" class="ck-p" data-action="maOpen" data-uid="${esc(v.id)}" data-date="${t}" aria-label="${p}. Stunde: ${v.regel ? '' : 'Vertretung '}${esc(v.titel)}">
-        <small>${p}</small><i class="ck-c fr ${v.regel ? 'regel' : ''} ${lessonRunning(v) ? 'now' : ''}">${esc(fremdKurz(v))}</i></button>`);
-        continue;
+        cells.push(`<button type="button" class="ck-p"${span} data-action="maOpen" data-uid="${esc(v.id)}" data-date="${t}" aria-label="${nr}. Stunde: ${v.regel ? '' : 'Vertretung '}${esc(v.titel)}">
+        <small>${nr}</small><i class="ck-c fr ${v.regel ? 'regel' : ''} ${lessonRunning(v) ? 'now' : ''}">${esc(fremdKurz(v))}</i></button>`);
+      } else if (!l) cells.push(`<span class="ck-p"><small>${p}</small><i class="ck-c free"></i></span>`);
+      else {
+        const c = l.cls, run = !l.cancelled && lessonRunning(l);
+        cells.push(`<button type="button" class="ck-p"${span} data-action="lessonSheet" data-cid="${c.id}" data-date="${t}" data-from="${l.from}" aria-label="${nr}. Stunde: ${esc(clsLabel(c))}${l.cancelled ? ', entfällt' : ''}">
+        <small>${nr}</small><i class="ck-c ${l.cancelled ? 'x' : ''} ${run ? 'now' : ''}" ${ccStyle(c)}>${esc(c.name)} ${esc((c.subject || '').slice(0, 1))}</i></button>`);
       }
-      if (!l) { cells.push(`<span class="ck-p"><small>${p}</small><i class="ck-c free"></i></span>`); continue; }
-      const c = l.cls, run = !l.cancelled && lessonRunning(l);
-      cells.push(`<button type="button" class="ck-p" data-action="lessonSheet" data-cid="${c.id}" data-date="${t}" data-from="${l.from}" aria-label="${p}. Stunde: ${esc(clsLabel(c))}${l.cancelled ? ', entfällt' : ''}">
-        <small>${p}</small><i class="ck-c ${l.cancelled ? 'x' : ''} ${run ? 'now' : ''}" ${ccStyle(c)}>${esc(c.name)} ${esc((c.subject || '').slice(0, 1))}</i></button>`);
+      p = end + 1;
     }
-    for (const x of fr) if (!x.regel) notes.push(`${pLabel(x.from, x.to)} Vertretung ${esc(x.titel)}`);
-    for (const l of ls) {
-      if (!l.cancelled && lessonRunning(l)) notes.push(`▲ jetzt: ${pLabel(l.from, l.to)}`);
-      else if (l.cancelled) notes.push(`${pLabel(l.from, l.to)} ${esc(l.cancelled === true ? 'entfällt' : l.cancelled)}`);
+    const run = ls.find(l => !l.cancelled && lessonRunning(l));
+    if (run) notes.push(`<span>▲ jetzt: ${pLabel(run.from, run.to)}</span>`);
+    // Ausfälle mit gleichem Grund zusammenfassen: „1.–2. und 5.–6. Std. entfallen – Unterrichtsgang Herne“
+    const grund = new Map();
+    for (const l of ls.filter(x => x.cancelled)) {
+      const g = l.cancelled === true || l.cancelled === 'Ausfall' ? '' : String(l.cancelled);
+      if (!grund.has(g)) grund.set(g, { r: [], h: 0 });
+      const x = grund.get(g), r = l.from === l.to ? `${l.from}.` : `${l.from}.–${l.to}.`;
+      if (!x.r.includes(r)) { x.r.push(r); x.h += l.hours; }
     }
-    return `<div class="ck-strip" style="--n:${maxP}">${cells.join('')}</div>${notes.length ? `<div class="ck-notes">${[...new Set(notes)].slice(0, 3).map(n => `<span>${n}</span>`).join('')}</div>` : ''}`;
+    for (const [g, x] of grund) {
+      const r = x.r.length > 1 ? `${x.r.slice(0, -1).join(', ')} und ${x.r[x.r.length - 1]}` : x.r[0];
+      notes.push(`<span class="aus">${icon('ban')}${r} Std. ${x.h === 1 ? 'entfällt' : 'entfallen'}${g ? ` – ${esc(g)}` : ''}</span>`);
+    }
+    for (const x of fr) if (!x.regel) notes.push(`<span>${pLabel(x.from, x.to)} Vertretung ${esc(x.titel)}</span>`);
+    return `<div class="ck-strip" style="--n:${maxP}">${cells.join('')}</div>${notes.length ? `<div class="ck-notes">${notes.slice(0, 4).join('')}</div>` : ''}`;
   }
   function cockpitOffen(t) {
     const rows = [];
@@ -2111,51 +2126,84 @@
     if (!rows.length) return '';
     return `<section class="section ck-offen"><div class="section-head"><h2>Zu erledigen</h2><span class="muted small">${rows.length}</span></div><div class="ck-list">${rows.join('')}</div></section>`;
   }
-  // Demnächst: Prüfungen, Termine, Ausfälle, Ferien und Schulkalender der nächsten 7 Tage – eine Liste, nach Tagen gruppiert
+  // Ausfälle, die per terminId an einem Termin hängen: als Stunden des Tages („06c 3.–4. Std.“)
+  const terminAusfaelle = e => lessonsOn(e.date).filter(l => !l.away && l.ausfall && l.ausfall.terminId === e.id);
+  // Demnächst: Prüfungen, Termine, Ausfälle, Ferien und Schulkalender der nächsten 7 Tage – Datum als linke Spalte, ganze Zeile antippbar
   function cockpitDemnaechst(t) {
     const to = addDaysISO(t, 7), items = [];
     const zeit = (von, bis) => von ? `${von}${bis ? '–' + bis : ''} Uhr` : '';
-    const ckRow = (tag, tagCls, title, sub, btn = '') => `<div class="ck-row"><span class="ck-tag ${tagCls}">${tag}</span><div class="ck-txt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${btn}</div>`;
-    const open = e => `<button type="button" class="btn small ck-btn" data-action="editEvent" data-eid="${e.id}">Öffnen</button>`;
-    for (const e of live(S.data.events)) {
+    const row = (tag, tagCls, title, sub, eid = null) => {
+      const inner = `<span class="ck-tg ${tagCls}">${tag}</span><span class="ck-ax"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>`;
+      return eid ? `<button type="button" class="ck-it" data-action="editEvent" data-eid="${eid}">${inner}${icon('right')}</button>` : `<div class="ck-it">${inner}</div>`;
+    };
+    const evs = live(S.data.events), ids = new Set(evs.map(e => e.id));
+    for (const e of evs) {
       if (e.date <= t || e.date > to || e.type === 'tausch') continue;
+      if (e.type === 'ausfall' && e.terminId && ids.has(e.terminId)) continue; // steht beim Termin
       const c = e.classId ? S.data.classes[e.classId] : null;
       if (e.type === 'pruefung') {
-        const inf = examInfo(e);
-        items.push({ date: e.date, ord: 0, sort: '', html: ckRow(`${esc(c ? c.name : '!')}<small>${esc((e.kind || 'Prüfung') === 'Klassenarbeit' ? 'KA' : (e.kind || 'Prüfung').slice(0, 7))}</small>`, 'p',
-          `${esc(e.kind || 'Prüfung')}${c?.subject ? ' ' + esc(c.subject) : ''}`, inf.lessons != null ? `noch ${plural(inf.lessons, 'Unterrichtsstunde', 'Unterrichtsstunden')}` : '', open(e)) });
+        const inf = examInfo(e), kind = e.kind || 'Prüfung';
+        const sub = inf.lessons == null ? '' : inf.lessons === 0 ? 'keine Stunde mehr davor' : `noch ${plural(inf.lessons, 'Unterrichtsstunde', 'Unterrichtsstunden')}`;
+        items.push({ date: e.date, ord: 0, sort: e.time || '', html: row(kind === 'Klassenarbeit' ? 'KA' : esc(kind.slice(0, 8)), 'p', `${esc(kind)}${c?.subject ? ' ' + esc(c.subject) : ''}${c ? ' · ' + esc(c.name) : ''}`, sub, e.id) });
+      } else if (e.type === 'ausfall') {
+        const sub = [e.from != null ? pLabel(e.from, e.to ?? e.from) : 'ganzer Tag', e.note && e.note !== 'Ausfall' ? esc(e.note) : ''].filter(Boolean).join(' · ');
+        items.push({ date: e.date, ord: 1, sort: '', html: row('Ausfall', 'r', c ? esc(clsLabel(c)) : 'Ausfall', sub, e.id) });
       } else {
-        const why = e.type === 'termin' ? ausserhalb(e.date, e.time, e.timeEnd) : null;
-        const sub = [zeit(e.time, e.timeEnd), e.from != null ? pLabel(e.from, e.to ?? e.from) : '', c ? esc(clsLabel(c)) : '', why ? esc(why) : '', esc(e.note || '')].filter(Boolean).join(' · ');
-        items.push({ date: e.date, ord: e.type === 'ausfall' ? 1 : 2, sort: e.time || '', html: ckRow(picto(e.type), 't', esc(evTitle(e)), sub, open(e)) });
+        const why = ausserhalb(e.date, e.time, e.timeEnd);
+        const aus = terminAusfaelle(e);
+        const byCls = new Map();
+        for (const l of aus) { const r = l.from === l.to ? `${l.from}.` : `${l.from}.–${l.to}.`; const a = byCls.get(l.cls.name) || []; if (!a.includes(r)) a.push(r); byCls.set(l.cls.name, a); }
+        const ausTxt = aus.length ? `${[...byCls].map(([n, r]) => `${esc(n)} ${r.length > 1 ? r.slice(0, -1).join(', ') + ' und ' + r[r.length - 1] : r[0]} Std.`).join(', ')} ${sum(aus.map(l => l.hours)) === 1 ? 'entfällt' : 'entfallen'}` : '';
+        const sub = [zeit(e.time, e.timeEnd), !aus.length && e.from != null ? pLabel(e.from, e.to ?? e.from) : '', !aus.length && c ? esc(clsLabel(c)) : '', ausTxt, why ? esc(why) : '', esc(e.note || '')].filter(Boolean).join(' · ');
+        items.push({ date: e.date, ord: 2, sort: e.time || '', html: row('Termin', 't', esc(evTitle(e)), sub, e.id) });
       }
     }
     for (let x = addDaysISO(t, 1); x <= to; x = addDaysISO(x, 1)) {
       for (const k of calItemsOn(x)) { // Schulkalender: nur, was vor oder nach dem eigenen Unterricht liegt
         if (k.art !== 'schule' || k.untis || !k.ganztags && k.start.slice(0, 10) !== x) continue;
         const why = k.ganztags ? ausserhalb(x) : ausserhalb(x, k.start.slice(11, 16), k.ende.slice(0, 10) === x ? k.ende.slice(11, 16) : '23:59');
-        if (why) items.push({ date: x, ord: 2, sort: k.ganztags ? '' : k.start.slice(11, 16), html: ckRow(picto('termin'), 't', esc(k.titel || 'Termin'), [k.ganztags ? 'ganztägig' : zeit(k.start.slice(11, 16), k.ende.slice(11, 16)), k.ort ? esc(k.ort) : '', esc(why), 'Schulkalender'].filter(Boolean).join(' · ')) });
+        if (why) items.push({ date: x, ord: 2, sort: k.ganztags ? '' : k.start.slice(11, 16), html: row('Termin', 't', esc(k.titel || 'Termin'), [k.ganztags ? 'ganztägig' : zeit(k.start.slice(11, 16), k.ende.slice(11, 16)), k.ort ? esc(k.ort) : '', esc(why), 'Schulkalender'].filter(Boolean).join(' · ')) });
       }
       const f = feiertage(parseISO(x).getFullYear()).get(x);
-      if (f && wdOf(x) < 5) items.push({ date: x, ord: 3, sort: '', html: ckRow(picto('feiertag'), 't', esc(f), 'Feiertag') });
+      if (f && wdOf(x) < 5) items.push({ date: x, ord: 3, sort: '', html: row('Feiertag', 'g', esc(f), '') });
     }
-    for (const h of live(S.data.holidays)) if (h.from > t && h.from <= to) items.push({ date: h.from, ord: 3, sort: '', html: ckRow(picto('ferien'), 't', esc(h.name), `bis ${fmtISO(h.to, true)}`) });
+    for (const h of live(S.data.holidays)) if (h.from > t && h.from <= to) items.push({ date: h.from, ord: 3, sort: '', html: row('Ferien', 'g', esc(h.name), `bis ${fmtISO(h.to, true)}`) });
     if (!items.length) return '';
     items.sort((x, y) => x.date.localeCompare(y.date) || x.ord - y.ord || x.sort.localeCompare(y.sort));
-    let html = '', last = '';
-    for (const it of items) {
-      if (it.date !== last) { last = it.date; html += `<div class="ck-day">${diffDays(todayISO(), it.date) === 1 ? 'Morgen · ' : ''}${WD[wdOf(it.date)]} ${fmtISO(it.date)}</div>`; }
-      html += it.html;
-    }
-    return `<section class="section ck-demn"><div class="section-head"><h2>Demnächst</h2><span class="muted small">${t === todayISO() ? 'nächste 7 Tage' : `7 Tage ab ${fmtISO(t)}`}</span></div><div class="ck-list">${html}</div></section>`;
+    const days = [];
+    for (const it of items) { const d = days[days.length - 1]; if (d && d.date === it.date) d.rows.push(it.html); else days.push({ date: it.date, rows: [it.html] }); }
+    const html = days.map(d => `<div class="ck-dd"><div class="ck-dl">${diffDays(todayISO(), d.date) === 1 ? 'Morgen' : WD[wdOf(d.date)]}<b>${fmtISO(d.date)}</b></div><div class="ck-di">${d.rows.join('')}</div></div>`).join('');
+    return `<section class="section ck-demn"><div class="section-head"><h2>Demnächst</h2><span class="muted small">bis ${WD[wdOf(to)]} ${fmtISO(to)}</span></div><div class="ck-list">${html}</div></section>`;
   }
-  // Termine von heute als kleine Zeile im dunklen Kopf
-  function cockpitHeuteChips(t) {
-    const chips = [];
-    for (const e of eventsOn(t).filter(e => e.type !== 'tausch').sort((a, b) => (a.time || '').localeCompare(b.time || '')))
-      chips.push(`<button type="button" class="ck-chip" data-action="editEvent" data-eid="${e.id}">${e.time ? `<b>${esc(e.time)}</b> ` : ''}${esc(evTitle(e))}${e.classId && S.data.classes[e.classId] ? ` · ${esc(S.data.classes[e.classId].name)}` : ''}</button>`);
-    for (const k of calItemsOn(t)) chips.push(`<span class="ck-chip ${k.art}"><b>${calTime(k)}</b> ${k.untis ? 'Untis: ' : ''}${esc(k.titel || 'Termin')}</span>`);
-    return chips.length ? `<div class="ck-chips">${chips.join('')}</div>` : '';
+  // Termine des Tages im dunklen Kopf: Liste mit Zeitspalte, ganztägig zuerst, dann nach Uhrzeit.
+  // Ausfälle stehen im Stundenstreifen bzw. beim Termin, an dem sie hängen – nicht noch einmal einzeln.
+  function cockpitAgenda(t) {
+    const items = [], evs = eventsOn(t).filter(e => e.type !== 'tausch'), ids = new Set(evs.map(e => e.id));
+    const ls = lessonsOn(t).filter(l => !l.away);
+    const inStrip = e => ls.some(l => l.ausfall?.id === e.id || (l.ausfaelle || []).some(a => a.ev?.id === e.id));
+    const row = (k, lbl, dot, title, sub, eid) => items.push({ k, html: `<${eid ? `button type="button" data-action="editEvent" data-eid="${eid}"` : 'div'} class="ck-ar"><span class="ck-at ${k ? '' : 'all'}">${esc(lbl)}</span><i class="ck-dot ${dot}"></i><span class="ck-ax"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span>${eid ? icon('right') + '</button>' : '</div>'}` });
+    for (const e of evs) {
+      if (e.type === 'ausfall' && (e.terminId && ids.has(e.terminId) || inStrip(e))) continue;
+      const c = e.classId ? S.data.classes[e.classId] : null, sub = [];
+      let title = esc(evTitle(e));
+      if (e.type === 'pruefung') title = `${esc(e.kind || 'Prüfung')}${c ? ` ${esc(c.name)}${c.subject ? ' ' + esc(c.subject) : ''}` : ''}`;
+      else if (e.type === 'ausfall') { title = c ? `Ausfall ${esc(clsLabel(c))}` : 'Ausfall'; }
+      const aus = e.type === 'termin' ? terminAusfaelle(e) : [];
+      if (aus.length) { const h = sum(aus.map(l => l.hours)); sub.push(`${[...new Set(aus.map(l => esc(l.cls.name)))].join(', ')} · ersetzt ${plural(h, 'Stunde', 'Stunden')}`); }
+      else if (c && e.type !== 'pruefung' && e.type !== 'ausfall') sub.push(esc(clsLabel(c)));
+      if (e.note && !(e.type === 'ausfall' && e.note === 'Ausfall')) sub.push(esc(e.note));
+      const per = e.from != null ? [e.from, e.to ?? e.from] : null;
+      const k = e.time || (per ? periodTimes(per[0], per[1], t).start || '00:00' : '');
+      const lbl = e.time ? e.time + (e.timeEnd ? '–' + e.timeEnd : '') : per ? (per[0] === per[1] ? `${per[0]}. Std.` : `${per[0]}.–${per[1]}. Std.`) : 'ganztägig';
+      row(k, lbl, e.type, title, sub.join(' · '), e.id);
+    }
+    for (const k of calItemsOn(t)) {
+      const art = k.untis ? 'untis' : k.art;
+      row(k.ganztags ? '' : calTime(k), calTime(k), art, esc(k.titel || 'Termin'), [art === 'privat' ? 'Privat' : art === 'untis' ? 'WebUntis' : 'Schulkalender', k.ort ? esc(k.ort) : ''].filter(Boolean).join(' · '));
+    }
+    if (!items.length) return '';
+    items.sort((a, b) => a.k.localeCompare(b.k));
+    return `<div class="ck-agenda"><h3>${items.length === 1 ? 'Termin' : `${items.length} Termine`}</h3>${items.map(x => x.html).join('')}</div>`;
   }
   function cockpitWeek(t) { // nur am Laptop sichtbar: Mo–Fr × Stunden, Zelle öffnet die Stunde
     const ws = weekKey(t), days = [0, 1, 2, 3, 4].map(i => addDaysISO(ws, i));
@@ -2184,19 +2232,28 @@
     const free = freeReason(t);
     const cs = classesSorted();
     const ls = lessonsOn(t).filter(l => !l.away);
-    const hours = sum(ls.filter(l => !l.cancelled).map(l => l.hours)) + sum(untisFremd(t).map(x => x.hours)), aus = ls.filter(l => l.cancelled).length;
+    const hours = sum(ls.filter(l => !l.cancelled).map(l => l.hours)) + sum(untisFremd(t).map(x => x.hours)), ausH = sum(ls.filter(l => l.cancelled).map(l => l.hours));
     const hc = holidayCountdown(t);
-    const right = !hc ? '' : hc.now ? `<div class="ck-hol"><small>Ferien</small><b>${esc(hc.now.name)}</b></div>`
-      : `<div class="ck-hol"><b>${hc.n}</b> <small>${hc.n === 1 ? 'Schultag' : 'Schultage'} bis ${esc(hc.next.name)}</small></div>`;
-    const sub = [`KW ${isoWeek(parseISO(t))}`, free ? esc(free) : ls.length ? plural(hours, 'Stunde', 'Stunden') : 'kein Unterricht', aus ? plural(aus, 'Ausfall', 'Ausfälle') : ''].filter(Boolean).join(' · ');
+    // Kennzahlen als Pillen, die umbrechen dürfen (vorher lief die Zeile mit dem Ferien-Countdown aus dem Bildschirm)
+    const pills = [];
+    if (free) pills.push(`<span class="ck-pill">${esc(free)}</span>`);
+    else if (!ls.length && !hours) pills.push('<span class="ck-pill">kein Unterricht</span>');
+    else if (!hours) pills.push(`<span class="ck-pill warn">Unterricht entfällt (${ausH} Std.)</span>`);
+    else {
+      pills.push(`<span class="ck-pill">${plural(hours, 'Stunde', 'Stunden')}</span>`);
+      if (ausH) pills.push(`<span class="ck-pill warn">${ausH} Std. ${ausH === 1 ? 'entfällt' : 'entfallen'}</span>`);
+    }
+    const holName = n => String(n).replace(/\s+\d{4}(\s*\/\s*\d{2,4})?$/, ''); // „Weihnachtsferien 2026“ → „Weihnachtsferien“
+    if (hc) pills.push(hc.now ? `<span class="ck-pill hol">${esc(hc.now.name)} bis ${fmtISO(hc.now.to, true)}</span>`
+      : `<span class="ck-pill hol"><b>${hc.n}</b> ${hc.n === 1 ? 'Schultag' : 'Schultage'} bis ${esc(holName(hc.next.name))}</span>`);
     const hh = new Date().getHours(), nm = S.data.prefs?.profil?.name;
-    const greet = `${hh < 11 ? 'Guten Morgen' : hh < 17 ? 'Hallo' : 'Guten Abend'}${nm ? ', ' + esc(nm) : ''}!`;
+    const greet = `${hh < 11 ? 'Guten Morgen' : hh < 17 ? 'Hallo' : 'Guten Abend'}${nm ? ', ' + esc(nm) : ''}`;
     const dn = diffDays(heute, t);
     const rel = isToday ? greet : dn === 1 ? 'Morgen' : dn === -1 ? 'Gestern' : dn > 0 ? `in ${dn} Tagen` : `vor ${-dn} Tagen`;
     const nav = `<div class="ck-nav"><button type="button" class="icon-btn" data-action="ckPrev" aria-label="Vorheriger Tag" title="Vorheriger Tag">${icon('left')}</button>
-      <p class="ck-greet">${rel}</p>${isToday ? '' : '<button type="button" class="btn small" data-action="ckToday">Heute</button>'}
+      <div class="ck-date"><h1>${WD[wdOf(t)]}, ${fmtISO(t)}</h1><p class="ck-greet">${rel} · KW ${isoWeek(parseISO(t))}</p></div>${isToday ? '' : '<button type="button" class="btn small" data-action="ckToday">Heute</button>'}
       <button type="button" class="icon-btn" data-action="ckNext" aria-label="Nächster Tag" title="Nächster Tag">${icon('right')}</button></div>`;
-    let html = `<div class="start-head ck-head">${nav}<div class="ck-top"><h1>${WD[wdOf(t)]}, ${fmtISO(t)} <small>${sub}</small></h1>${right}</div>${cs.length && !free ? cockpitStrip(t) : ''}${cockpitHeuteChips(t)}</div>`;
+    let html = `<div class="start-head ck-head">${nav}<div class="ck-pills">${pills.join('')}</div>${cs.length && !free ? cockpitStrip(t) : ''}${cockpitAgenda(t)}</div>`;
     if (!cs.length) return html + noCourses();
     const ga = cockpitOffen(heute) + cockpitDemnaechst(t);
     html += `<div class="ck-cols"><div class="ck-ga">${ga || `<p class="empty-line">${icon('check')} Nichts zu erledigen, in den 7 Tagen ${isToday ? '' : `ab ${fmtISO(t)} `}steht nichts an.</p>`}</div><div class="ck-gb">${cockpitWeek(t)}</div></div>`;

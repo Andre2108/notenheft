@@ -1580,17 +1580,8 @@ body { font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "SF Pro 
    ===================================================================== */
 /* Cockpit-Kopf mit Tagesstreifen */
 .ck-head { display: flex; flex-direction: column; gap: 12px; }
-.ck-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .ck-greet { margin: 0 0 2px !important; font-size: 13px !important; }
 .ck-head h1 { font-size: 24px; margin: 0; }
-.ck-head h1 small { font-size: 14px; font-weight: 500; color: var(--head-muted); margin-left: 4px; white-space: nowrap; }
-.ck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ck-chip { font-size: 12px; line-height: 1.3; background: var(--head-2); color: var(--head-text); border: 0; border-radius: 999px; padding: 4px 10px; text-align: left; }
-.ck-chip b { color: #5eead4; font-weight: 700; }
-.ck-chip.privat b { color: #fcd34d; }
-.ck-hol { text-align: right; flex: none; }
-.ck-hol small { display: block; font-size: 12px; color: var(--head-muted); }
-.ck-hol b { font-size: 18px; }
 .ck-strip { display: grid; grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); gap: 3px; }
 .ck-p { display: flex; flex-direction: column; gap: 3px; border: 0; background: none; padding: 0; min-width: 0; color: inherit; }
 .ck-p small { font-size: 10px; color: #94a3b8; text-align: center; }
@@ -1612,7 +1603,6 @@ body { font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "SF Pro 
 .ck-tag small { font-size: 9px; font-weight: 600; margin-top: 2px; }
 .ck-tag.t { background: #e0f2fe; color: #075985; }
 .ck-tag .picto { background: none; box-shadow: none; }
-.ck-day { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 7px 12px 4px; background: var(--card-2); border-bottom: 1px solid #eef1f4; }
 .ck-tag.o { background: #ffedd5; color: #9a3412; }
 .ck-tag.r { background: #fee2e2; color: #991b1b; }
 .ck-tag.i { background: #e0e7ff; color: #3730a3; }
@@ -1821,3 +1811,46 @@ body.ksearching .main { padding-bottom: 70vh; }
 .plan-check .link { font-size: 13px; font-weight: 500; color: var(--muted); padding: 4px 2px; }
 .plan-check .link .i { width: 14px; height: 14px; }
 .plan-check .link.offen { color: var(--accent); }
+
+/* 7.6.2: Cockpit-Kopf aufgeräumt – Datum mit „Morgen · KW“, Pillen statt überlaufender Zeile, Termine als Liste mit Zeitspalte */
+.ck-date { flex: 1; min-width: 0; }
+.ck-date h1 { line-height: 1.1; }
+.ck-nav .ck-date .ck-greet { display: block; margin: 2px 0 0 !important; color: var(--head-muted); }
+.ck-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ck-pill { font-size: 12px; line-height: 1.3; border-radius: 999px; padding: 4px 10px; background: var(--head-2); color: var(--head-muted); }
+.ck-pill.warn { background: #3b1d24; color: #fda4af; }
+.ck-pill.hol { background: #12312d; color: #5eead4; }
+.ck-pill b { font-weight: 700; }
+.ck-c.x { background: repeating-linear-gradient(135deg, #2a3142 0 5px, #222837 5px 10px); color: #64748b; }
+.ck-notes .aus { display: inline-flex; align-items: center; gap: 5px; color: #fda4af; }
+.ck-notes .aus .i { width: 14px; height: 14px; flex: none; }
+.ck-agenda { background: var(--head-2); border-radius: 12px; overflow: hidden; }
+.ck-agenda h3 { margin: 0; padding: 8px 12px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--head-muted); }
+.ck-ar { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--head-line); background: none; color: var(--head-text); text-align: left; font: inherit; }
+.ck-ar > .i { width: 16px; height: 16px; flex: none; color: #64748b; }
+.ck-at { width: 62px; flex: none; font-size: 12px; font-weight: 700; color: #5eead4; font-variant-numeric: tabular-nums; }
+.ck-at.all { font-size: 11px; font-weight: 600; color: var(--head-muted); }
+.ck-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #38bdf8; }
+.ck-dot.pruefung { background: #c084fc; }
+.ck-dot.ausfall { background: #fb7185; }
+.ck-dot.schule { background: #fcd34d; }
+.ck-dot.privat { background: #f9a8d4; }
+.ck-dot.untis { background: #94a3b8; }
+.ck-ax { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ck-ax b { font-size: 14px; font-weight: 600; }
+.ck-ax small { font-size: 12px; color: var(--muted); }
+.ck-ar .ck-ax small { color: var(--head-muted); }
+/* Demnächst: Datum links, Einträge rechts, ganze Zeile antippbar */
+.ck-dd { display: flex; border-top: 1px solid #eef1f4; }
+.ck-dd:first-child { border-top: 0; }
+.ck-dl { width: 64px; flex: none; padding: 10px 0 10px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); line-height: 1.3; }
+.ck-dl b { display: block; font-size: 14px; letter-spacing: 0; color: var(--text); }
+.ck-di { flex: 1; min-width: 0; }
+.ck-it { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px 10px 0; border: 0; border-top: 1px solid #f1f5f9; background: none; color: var(--text); text-align: left; font: inherit; }
+.ck-it:first-child { border-top: 0; }
+.ck-it > .i { width: 16px; height: 16px; flex: none; color: #cbd5e1; }
+.ck-tg { flex: none; min-width: 46px; text-align: center; font-size: 10px; font-weight: 700; border-radius: 6px; padding: 3px 6px; background: #e2e8f0; color: #334155; }
+.ck-tg.p { background: #f3e8ff; color: #6b21a8; }
+.ck-tg.r { background: #fee2e2; color: #991b1b; }
+.ck-tg.t { background: #e0f2fe; color: #075985; }
+.ck-tg.g { background: #dcfce7; color: #166534; }
