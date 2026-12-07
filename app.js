@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6.3';
+  const APP_VERSION = '7.6.4';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -338,9 +338,16 @@
     const i = document.getElementById('ksq'); if (!i) return;
     try { i.focus(); } catch { /* egal */ }
   }
-  function afterKidEntry(always) { // Suche leeren und wieder ins Suchfeld
+  function afterKidEntry(always) { // Suche leeren und wieder ins Suchfeld (am Handy kein Fokus – sonst springt die Tastatur auf)
     if (!always && !(S.kidQ || '').trim()) return;
-    S.kidQ = ''; render(); focusKid();
+    S.kidQ = ''; render(); if (canHover()) focusKid();
+  }
+  // Eintrag in einer Liste: Liste bleibt, wo sie ist. Kam das Kind über die Suche, wieder die ganze Liste und zum Kind scrollen.
+  function afterListEntry(sid) {
+    if (!(S.kidQ || '').trim()) return;
+    S.kidQ = ''; render();
+    if (canHover()) { focusKid(); return; } // Laptop: gleich den nächsten Namen tippen
+    requestAnimationFrame(() => document.getElementById('st-' + sid)?.scrollIntoView({ block: 'center' }));
   }
   // Pro Kind, Kurs und Datum zählt genau EIN Eintrag (bei Altbeständen der zuletzt geänderte)
   const entryKey = e => `${e.classId}|${e.studentId}|${e.date}`;
@@ -1047,7 +1054,7 @@
     if (withUndo) toast('Eintrag gelöscht', { undo: () => commit(d => { d.entries[id] = Object.assign(copy, { updatedAt: now() }); }) });
   }
   function saveUI() {
-    try { localStorage.setItem(LS_UI, JSON.stringify({ classId: S.classId, mode: S.mode, view: S.view, courseId: S.courseId, startMenu: S.startMenu, nameSort: S.nameSort, autoNext: S.autoNext })); } catch { /* egal */ }
+    try { localStorage.setItem(LS_UI, JSON.stringify({ classId: S.classId, mode: S.mode, view: S.view, courseId: S.courseId, startMenu: S.startMenu, nameSort: S.nameSort, autoNext: S.autoNext, kaMode: S.kaMode })); } catch { /* egal */ }
   }
   function loadUI() {
     try {
@@ -1056,6 +1063,7 @@
       if (u.mode) S.mode = u.mode;
       if (['nach', 'vor'].includes(u.nameSort)) S.nameSort = u.nameSort;
       if (u.autoNext === false) S.autoNext = false;
+      if (u.kaMode === 'karte') S.kaMode = 'karte';
       if (u.view && ['start', 'heute', 'woche', 'termine', 'kurse', 'jahr', 'mehrarbeit', 'mehr', 'todos'].includes(u.view)) S.view = u.view;
       if (u.startMenu === false) S.startMenu = false;
       if (u.courseId) S.courseId = u.courseId;
@@ -2944,7 +2952,7 @@
           <span class="chips">${es.map(chip).join('')}</span>
           ${avg != null ? `<span class="wavg">Ø ${fmtNum(avg, 1)}</span>` : ''}
         </div>
-        <div class="gbtns">${GRADES.map(n => `<button type="button" class="gbtn g${n} ${cur && cur.kind === 'note' && cur.grade === n ? 'cur' : ''}" data-action="addGrade" data-sid="${s.id}" data-g="${n}" aria-label="Note ${n} für ${esc(s.name)}">${n}</button>`).join('')}<button type="button" class="gbtn more" data-action="more" data-sid="${s.id}" aria-label="Weitere Optionen für ${esc(s.name)}">…</button></div>
+        <div class="gbtns">${GRADES.map(n => `<button type="button" class="gbtn g${n} ${cur && cur.kind === 'note' && cur.grade === n ? 'cur' : ''}" data-action="addGrade" data-sid="${s.id}" data-g="${n}" aria-label="Note ${n} für ${esc(s.name)}">${n}</button>`).join('')}<button type="button" class="gbtn absent ${cur && cur.kind === 'fehlte' ? 'cur' : ''}" data-action="addAbsent" data-sid="${s.id}" title="fehlte (nicht anwesend)" aria-label="${esc(s.name)} fehlte">F</button><button type="button" class="gbtn more" data-action="more" data-sid="${s.id}" aria-label="Weitere Optionen für ${esc(s.name)}">…</button></div>
       </div>`;
     }).join('')}</div>`;
   }
@@ -3375,17 +3383,42 @@
       ${a.km ? `<p class="muted small">Noten aus dem Klausurmanager übernommen.${a.kmMissing && a.kmMissing.length ? ` Ohne Kind im Kurs: ${esc(a.kmMissing.join(', '))} – Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.` : ''}</p>` : ''}
       <div class="progress-line"><div class="bar" ${ccStyle(c)}><div style="width:${students.length ? Math.round(done / students.length * 100) : 0}%"></div></div><span>${done}/${students.length} eingetragen</span></div>`;
     if (!students.length) return html + emptyState('Keine Kinder in diesem Kurs', '', `<button type="button" class="btn primary" data-action="openCourse" data-cid="${c.id}" data-tab="schueler">Kinder hinzufügen</button>`, 'users');
-    if (a.type === 'vokabel') {
-      html += `<div class="seg" style="margin-bottom:12px"><button type="button" data-action="vMode" data-m="karte" class="${S.vMode !== 'liste' ? 'on' : ''}">${icon('cards')}<span>Karten</span></button><button type="button" data-action="vMode" data-m="liste" class="${S.vMode === 'liste' ? 'on' : ''}">${icon('list')}<span>Liste</span></button></div>`;
-      html += kidBar(students, S.vMode !== 'liste');
-      if (S.vMode !== 'liste') return html + vocabCard(a, c, students);
-    } else html += kidBar(students, false);
+    // Karten oder Liste – für Tests und Arbeiten gleich (Arbeiten starten in der Liste)
+    const voc = a.type === 'vokabel', karte = voc ? S.vMode !== 'liste' : S.kaMode === 'karte', act = voc ? 'vMode' : 'kaMode';
+    html += `<div class="seg" style="margin-bottom:12px"><button type="button" data-action="${act}" data-m="liste" class="${karte ? '' : 'on'}">${icon('list')}<span>Liste</span></button><button type="button" data-action="${act}" data-m="karte" class="${karte ? 'on' : ''}">${icon('cards')}<span>Karten</span></button></div>`;
+    html += kidBar(students, karte);
+    if (karte) return html + (a.type === 'vokabel' ? vocabCard(a, c, students) : gradeCard(a, c, students));
     return html + `<div class="list">${students.map((s, i) => {
       const r = resultOf(a.id, s.id);
       const txt = !r ? (a.type === 'vokabel' ? (isGram(a) ? '+ Lücken' : '+ Punkte') : '+ Note') : r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} · ${esc(r.label)}` : esc(r.label);
       return `<div class="row slim-row" id="st-${s.id}" data-kid="${s.id}"><span class="name">${esc(s.name)}${r && r.fokus ? `<small class="muted fokus">Fokus: ${esc(r.fokus)}</small>` : ''}</span>
-        <button type="button" class="res-chip big ${!r ? 'empty' : r.value == null ? 'none' : valCls(r.value)}" data-action="${a.type === 'vokabel' ? 'vocabGo' : 'pickGrade'}" data-aid="${a.id}" data-sid="${s.id}" data-i="${i}">${txt}</button></div>`;
+        <button type="button" class="res-chip big ${!r ? 'empty' : r.value == null ? 'none' : valCls(r.value)}" data-action="${a.type === 'vokabel' ? 'vocabGo' : 'pickGrade'}" data-aid="${a.id}" data-sid="${s.id}" data-i="${i}">${txt}</button>
+        <button type="button" class="nt-btn ${r && r.value == null ? 'on' : ''}" data-action="resAbsent" data-aid="${a.id}" data-sid="${s.id}" title="${absentTitle(a)}" aria-label="${esc(s.name)}: ${absentTitle(a)}">fehlte</button></div>`;
     }).join('')}</div>`;
+  }
+  const absentTitle = a => a.type === 'vokabel' ? 'fehlte beim Test' : 'nicht mitgeschrieben (fehlte)';
+  function setAbsent(a, sid) { // „fehlte“ bzw. „nicht mitgeschrieben“ – keine Note, Arbeiten bekommen das Nachschrift-To-do
+    setResult(a, sid, a.type === 'vokabel' ? { points: null, label: 'fehlte', value: null } : { value: null, label: 'nt' });
+  }
+  function gradeCard(a, c, students) { // Arbeit als Karte: ein Kind, Noten 1+ … 6 als Tasten, „nicht mitgeschrieben“ als eigene Taste
+    const i = Math.max(0, Math.min(S.vIdx || 0, students.length));
+    if (i >= students.length) {
+      return `<div class="card done" ${ccStyle(c)}>${icon('check')}<h2>Alle durch</h2><p>${students.filter(s => resultOf(a.id, s.id)).length} von ${students.length} eingetragen.</p>
+        <div class="btnrow center"><button type="button" class="btn primary" data-action="kaMode" data-m="liste">Zur Liste</button><button type="button" class="btn" data-action="kaGo" data-i="0">Von vorne</button></div></div>`;
+    }
+    const s = students[i], r = resultOf(a.id, s.id), auto = S.autoNext !== false;
+    return `<div class="card" ${ccStyle(c)}>
+      <div class="card-top">
+        <button type="button" class="icon-btn" data-action="kaGo" data-i="${i - 1}" ${i === 0 ? 'disabled' : ''} aria-label="Vorheriges Kind">${icon('left')}</button>
+        <span class="card-pos">${i + 1} von ${students.length}</span>
+        <button type="button" class="icon-btn" data-action="kaGo" data-i="${i + 1}" aria-label="Nächstes Kind">${icon('right')}</button>
+      </div>
+      <div class="card-name">${esc(s.name)}</div>
+      <div class="card-info">${r ? (r.value == null ? '<span class="res-chip none">nicht mitgeschrieben</span>' : `<span class="res-chip ${valCls(r.value)}">Note ${esc(r.label)}</span>`) : '<span class="muted">noch nicht eingetragen</span>'}</div>
+      ${gradeGroups(GRID.map(([l, v]) => ({ g: gOf(v), html: `<button type="button" class="pbtn ${r && r.label === l ? 'on' : ''}" data-action="cardRes" data-l="${l}" aria-label="Note ${l} für ${esc(s.name)}">${l}</button>` })), { cols: 3, label: 'Note' })}
+      <div class="card-extra two"><button type="button" class="btn nt-card ${r && r.value == null ? 'on' : ''}" data-action="cardResAbsent">nicht mitgeschrieben</button><button type="button" class="btn" data-action="vocabClear" ${r ? '' : 'disabled'}>Eintrag löschen</button></div>
+      <p class="hint"><button type="button" class="chip-toggle ${auto ? 'on' : ''}" data-action="toggleAutoNext">automatisch weiter</button>${canHover() ? ' · Tastatur: ← → blättern, F = nicht mitgeschrieben' : ''}</p>
+    </div>`;
   }
   function vocabCard(a, c, students) {
     const i = Math.max(0, Math.min(S.vIdx || 0, students.length));
@@ -3452,7 +3485,16 @@
     if (res === '__del') commit(d => { d.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; nsTodoSync(d, d.assessments[a.id]); });
     else if (res === '__nt') setResult(a, s.id, { value: null, label: 'nt' });
     else { setResult(a, s.id, { value: gridValue(res), label: res }); toast(`${s.name}: ${res}`); }
-    afterKidEntry(true);
+    afterListEntry(s.id);
+  }
+  function cardResSave(l) { // Karte einer Arbeit: Note (l) oder nicht mitgeschrieben (null), dann ggf. zum nächsten Kind
+    const a = S.data.assessments[S.assessId]; if (!a) return;
+    const students = entryStudents(a.classId), i = S.vIdx || 0, s = students[i];
+    if (!s) return;
+    if (S.autoNext !== false) S.vIdx = i + 1; // erst weiterschalten, dann speichern (speichern zeichnet neu)
+    if (l == null) setAbsent(a, s.id); else setResult(a, s.id, { value: gridValue(l), label: l });
+    toast(`${s.name}: ${l == null ? 'nicht mitgeschrieben' : l}`, { undo: () => { commit(dd => { dd.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; nsTodoSync(dd, dd.assessments[a.id]); }); S.vIdx = i; render(); } });
+    S.kidQ = '';
   }
   function vocabSave(points) {
     const a = S.data.assessments[S.assessId];
@@ -5317,6 +5359,12 @@
      Aktionen: Noten
      ===================================================================== */
   function flashRow(sid) { requestAnimationFrame(() => document.getElementById('st-' + sid)?.classList.add('flash')); }
+  function C_addKind(sid, kind) { // wie addGrade, nur ohne Note (fehlte)
+    const hadQ = !!(S.kidQ || '').trim();
+    S.kidQ = '';
+    quickAdd(sid, kind, null);
+    if (hadQ) { render(); requestAnimationFrame(() => document.getElementById('st-' + sid)?.scrollIntoView({ block: 'center' })); }
+  }
   function quickAdd(sid, kind, grade) {
     const st = S.data.students[sid];
     if (!st) return;
@@ -6472,6 +6520,16 @@
     enableVocab() { updateClass(S.classId, { vocab: true }); toast('Vokabeltests eingeschaltet'); },
     vMode(d) { S.vMode = d.m; render(); },
     vocabGo(d) { S.vMode = 'karte'; S.vIdx = Math.max(0, +d.i || 0); S.vHalf = false; render(); },
+    resAbsent(d) { // Liste: „fehlte“ direkt; nochmal tippen nimmt es zurück
+      const a = S.data.assessments[d.aid], r = resultOf(d.aid, d.sid); if (!a) return;
+      if (r && r.value == null) commit(dd => { dd.results[a.id + '|' + d.sid] = { id: a.id + '|' + d.sid, deleted: true, updatedAt: now() }; nsTodoSync(dd, dd.assessments[a.id]); });
+      else { setAbsent(a, d.sid); toast(`${S.data.students[d.sid]?.name || ''}: ${a.type === 'vokabel' ? 'fehlte' : 'nicht mitgeschrieben'}`); }
+      afterListEntry(d.sid);
+    },
+    cardRes(d) { cardResSave(d.l); },
+    kaMode(d) { S.kaMode = d.m === 'karte' ? 'karte' : 'liste'; S.kidQ = ''; saveUI(); render(); },
+    kaGo(d) { const a = S.data.assessments[S.assessId]; if (!a) return; S.vIdx = Math.max(0, Math.min(+d.i || 0, entryStudents(a.classId).length)); render(); },
+    cardResAbsent() { cardResSave(null); },
     vocabPts(d) { S.vHalf = false; vocabSave(+d.p); },
     gramPts(d) { vocabSave(+d.p); },
     vocabHalf() { S.vHalf = !S.vHalf; render(); },
@@ -6570,6 +6628,7 @@
     },
     setMode(d) { S.mode = d.mode; S.cardIdx = 0; S.cardStay = null; saveUI(); render(); },
     toggleMissing() { S.onlyMissing = !S.onlyMissing; S.cardIdx = 0; render(); },
+    addAbsent(d) { C_addKind(d.sid, 'fehlte'); },
     addGrade(d) {
       const hadQ = !!(S.kidQ || '').trim();
       S.kidQ = ''; // nach dem Eintragen aus der Suche wieder die ganze Liste
@@ -6782,6 +6841,11 @@
         const list = entryStudents(S.classId), i = list.findIndex(x => x.id === S.rSel.sid), nx = list[i + (e.key === 'ArrowDown' ? 1 : -1)];
         if (nx) { S.rSel = { sid: nx.id, date: S.rSel.date }; render(); }
       }
+    } else if (S.view === 'kurse' && S.assessId && S.kaMode === 'karte' && S.data.assessments[S.assessId]?.type === 'schriftlich') {
+      const n = entryStudents(S.data.assessments[S.assessId].classId).length;
+      if (e.key === 'ArrowRight' && (S.vIdx || 0) < n) { S.vIdx = (S.vIdx || 0) + 1; render(); }
+      else if (e.key === 'ArrowLeft' && (S.vIdx || 0) > 0) { S.vIdx = (S.vIdx || 0) - 1; render(); }
+      else if (e.key === 'f' || e.key === 'F') cardResSave(null);
     } else if (S.view === 'kurse' && S.courseTab === 'muendlich' && S.mode === 'karte') {
       if (/^[1-6]$/.test(e.key)) { e.preventDefault(); cardAdd('note', +e.key); }
       else if (e.key === 'f' || e.key === 'F') cardAdd('fehlte');

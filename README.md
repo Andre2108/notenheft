@@ -1,6 +1,12 @@
-# Notenheft 7.6.3 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.6.4 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.6.4 – Noten eintragen ohne Hochspringen, Karten für Arbeiten, „fehlte“ als Knopf
+
+- **Kein Hochspringen mehr:** Nach dem Eintragen einer Note bleibt die Liste, wo sie ist (bisher sprang die Seite zum Suchfeld nach oben). Nur wer ein Kind über die Suche gefunden hat, landet wieder im Suchfeld (Laptop) bzw. beim Kind (Handy). Am Handy springt die Tastatur nicht mehr von selbst auf.
+- **Arbeiten/Klausuren: Liste oder Karten.** Umschalter über der Liste. Karte: ein Kind, Noten 1+ bis 6 als Tasten, danach automatisch das nächste Kind („automatisch weiter“ abschaltbar). Am Laptop ← / → blättern, F = nicht mitgeschrieben. Die Wahl bleibt gespeichert.
+- **„fehlte“ direkt als Knopf:** Arbeiten (Liste) – Knopf „fehlte“ = nicht mitgeschrieben, erneut tippen nimmt es zurück; Karte – „nicht mitgeschrieben“. Mündlich (Liste) – Knopf **F** neben den Noten. Der Umweg über das Menü „…“ entfällt.
 
 ## Neu in Version 7.6.3 – Kurs übernommen, Jahreszeugnis in der Sek I
 

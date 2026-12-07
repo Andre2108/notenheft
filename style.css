@@ -1854,3 +1854,14 @@ body.ksearching .main { padding-bottom: 70vh; }
 .ck-tg.r { background: #fee2e2; color: #991b1b; }
 .ck-tg.t { background: #e0f2fe; color: #075985; }
 .ck-tg.g { background: #dcfce7; color: #166534; }
+
+/* 7.6.4: „fehlte“ direkt beim Eintragen */
+.gbtns { grid-template-columns: repeat(6, 1fr) 8px .8fr .8fr; }
+.gbtns .gbtn.absent { grid-column: 8; --gc: var(--muted); --gt: #fff; font-size: 16px; }
+.gbtns .gbtn.more { grid-column: 9; }
+@media (min-width: 700px) { .gbtns { grid-template-columns: repeat(6, 44px) 8px 44px 44px; } }
+.nt-btn { flex: 0 0 auto; border: 1px solid var(--line, #cbd5e1); background: transparent; color: var(--muted); border-radius: 8px; min-height: 38px; padding: 0 10px; font-size: 14px; font-weight: 600; }
+.nt-btn.on { background: var(--muted); border-color: var(--muted); color: #fff; }
+@media (hover: hover) { .nt-btn:hover { border-color: var(--muted); color: var(--text); } }
+.card-extra .btn.nt-card.on { background: var(--muted); color: #fff; }
+.slim-row .name { flex: 1 1 auto; min-width: 0; }
