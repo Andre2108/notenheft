@@ -1,7 +1,16 @@
-# Notenheft 7.6.2 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.6.3 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
 
+## Neu in Version 7.6.3 – Kurs übernommen, Jahreszeugnis in der Sek I
+
+- **Kurs übernommen am:** Kurs → Zahnrad → „Kurs übernommen am“ (leer = eigener Kurs von Schuljahresbeginn an).
+- **Arbeiten des Vorgängers:** Arbeiten/Klausuren → „+ Vorgänger-Arbeit“. Jede Arbeit wird einzeln angelegt (Datum vor der Übernahme) und zählt wie eine eigene Arbeit zur schriftlichen Note. In der Liste steht „vom Vorgänger“; Nachschrift-To-dos gibt es dafür nicht.
+- **SoMi des Vorgängers:** Zeugnis → Spalte „SoMi Vorgänger“, je Kind eine Note für die Zeit bis zur Übernahme. Sie zählt anteilig nach Schulwochen ohne Ferien:
+  - Sek I: Halbjahreszeugnis = Anteil am 1. Halbjahr, Jahreszeugnis = Anteil am ganzen Schuljahr.
+  - Oberstufe: nur im Quartal der Übernahme (Anteil an diesem Quartal). Volle Quartale des Vorgängers als SoMi-Quartalsnote eintragen.
+- **Sek I: Ganzjahresnoten.** Das Jahreszeugnis rechnet jetzt mit allen Noten des Schuljahres (bisher nur 2. Halbjahr); das Halbjahreszeugnis ist der Zwischenstand. Blaue Briefe vergleichen mit dem laufenden Stand der Jahresnote.
+- Excel-Sicherung: Spalte „SoMi Vorgänger“ und Übernahmedatum im Kursblatt.
 ## Neu in Version 7.6.2 – Cockpit übersichtlicher
 
 - **Kopf:** Datum groß, darunter „Morgen · KW 49“ (bzw. die Begrüßung). Stunden, Ausfälle und der Ferien-Countdown stehen als Pillen, die umbrechen – die Zeile läuft nicht mehr aus dem Bildschirm.

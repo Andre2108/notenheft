@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6.2';
+  const APP_VERSION = '7.6.3';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -791,9 +791,11 @@
   function termsFor(level) {
     const t = termCfg();
     const nx = iso => addDaysISO(iso, 1);
+    // Sek I: Ganzjahresnoten (NRW) – Halbjahreszeugnis = Zwischenstand, Jahreszeugnis aus allen Noten des Schuljahres.
+    // Schlüssel HJ2 bleibt (gespeicherte Korrekturen); hjFrom = Beginn des 2. Halbjahres für Diagramme und Halbjahresfilter.
     if (level === 'SI') return [
-      { key: 'HJ1', label: '1. Halbjahr', short: '1. HJ', from: t.start, to: t.hj1End, zeugnis: true },
-      { key: 'HJ2', label: '2. Halbjahr', short: '2. HJ', from: nx(t.hj1End), to: t.end, zeugnis: true }];
+      { key: 'HJ1', label: 'Halbjahreszeugnis', short: '1. HJ', from: t.start, to: t.hj1End, zeugnis: true },
+      { key: 'HJ2', label: 'Jahreszeugnis (ganzes Schuljahr)', short: 'Jahr', from: t.start, to: t.end, hjFrom: nx(t.hj1End), zeugnis: true, year: true }];
     const q1 = level === 'Q2' ? t.q2q1End : t.q1End, q3 = level === 'Q2' ? t.q2q3End : t.q3End, end = level === 'Q2' ? t.q2End : t.end;
     return [
       { key: 'Q1', label: '1. Quartal', short: '1. Qu.', from: t.start, to: q1, quarter: true },
@@ -840,17 +842,56 @@
   // Oberstufe: von Hand eingetragene SoMi-Quartalsnote (liegt in overrides, Schlüssel …|<Jahr>-Q1-somi)
   const somiQKey = (c, s, qKey) => `${c.id}|${s.id}|${termCfg().sy}-${qKey}-somi`;
   const somiQOf = (c, s, qKey) => { const o = S.data.overrides[somiQKey(c, s, qKey)]; return o && !o.deleted && o.value != null ? o : null; };
+  // Kursübernahme: Ab c.takeover ist der Kurs meiner. Arbeiten des Vorgängers sind normale Arbeiten (prior: true) und
+  // zählen wie jede andere. Die SoMi des Vorgängers (eine Note je Kind und Schuljahr, overrides …|<Jahr>-prior-somi)
+  // zählt anteilig nach Schulwochen ohne Ferien: Sek I bezogen auf Halbjahr bzw. ganzes Schuljahr, Oberstufe nur im
+  // angebrochenen Quartal (volle Quartale des Vorgängers als SoMi-Quartalsnote eintragen).
+  function schoolWeeks(from, to) { // Wochen mit mindestens einem Schultag (Mo–Fr, nicht in den Ferien) zwischen from und to
+    if (!from || !to || to < from) return 0;
+    let n = 0;
+    for (let w = weekKey(from); w <= to; w = addDaysISO(w, 7)) {
+      for (let i = 0; i < 5; i++) { const d = addDaysISO(w, i); if (d >= from && d <= to && !holidayOn(d)) { n++; break; } }
+    }
+    return n;
+  }
+  function takeoverOf(c) { const tc = termCfg(), d = c && c.takeover; return d && d > tc.start && d <= tc.end ? d : null; }
+  const priorKey = (c, s) => `${c.id}|${s.id}|${termCfg().sy}-prior-somi`;
+  const priorSomiOf = (c, s) => { const o = S.data.overrides[priorKey(c, s)]; return o && !o.deleted && o.value != null ? o : null; };
+  function priorShare(c, term) { // Anteil der Zeit vor der Übernahme an diesem Zeitraum (0–1)
+    const tk = takeoverOf(c);
+    if (!tk || tk <= term.from || term.parts) return 0;
+    if (isSII(c) && (!term.quarter || tk > term.to)) return 0;
+    const all = schoolWeeks(term.from, term.to);
+    return all ? Math.min(1, schoolWeeks(term.from, addDaysISO(tk, -1)) / all) : 0;
+  }
+  function applyPrior(r, s, c, term) {
+    const sh = priorShare(c, term);
+    if (!sh) return r;
+    const p = priorSomiOf(c, s);
+    r.priorShare = sh; r.priorSomi = p ? p.value : null;
+    if (!p) return r;
+    r.ownSomi = r.somi;
+    r.somi = r.somi != null && sh < 1 ? sh * p.value + (1 - sh) * r.somi : p.value;
+    return r;
+  }
+  function priorTerm(c, t) { // Zeitraum, in dem die Vorgänger-SoMi zählt (bei Halbjahren der Oberstufe: das Quartal der Übernahme)
+    const tk = takeoverOf(c);
+    if (!tk || tk <= t.from) return null;
+    if (!isSII(c)) return t;
+    const q = termsFor(levelOf(c)).find(x => x.quarter && tk > x.from && tk <= x.to && (t.parts ? t.parts.includes(x.key) : x.key === t.key));
+    return q || null;
+  }
   function calc(s, term, c) {
     c = c || S.data.classes[s.classId];
     let r;
     if (term.parts) {
       const ts = termsFor(levelOf(c)).filter(t => term.parts.includes(t.key));
-      const parts = ts.map(t => { const p = calcRaw(s, c, t.from, t.to), q = isSII(c) && somiQOf(c, s, t.key); if (q) { p.somiCalc = p.somi; p.somi = q.value; p.somiSet = true; } return p; });
+      const parts = ts.map(t => { const p = applyPrior(calcRaw(s, c, t.from, t.to), s, c, t), q = isSII(c) && somiQOf(c, s, t.key); if (q) { p.somiCalc = p.somi; p.somi = q.value; p.somiSet = true; } return p; });
       const all = calcRaw(s, c, term.from, term.to);
       const qs = parts.map(p => p.somi).filter(x => x != null);
       r = Object.assign(all, { somi: qs.length ? mean(qs) : null, quarterSomi: parts.map(p => p.somi), quarterSet: parts.map(p => !!p.somiSet) });
     } else {
-      r = calcRaw(s, c, term.from, term.to);
+      r = applyPrior(calcRaw(s, c, term.from, term.to), s, c, term);
       const q = term.quarter && isSII(c) && somiQOf(c, s, term.key);
       if (q) { r.somiCalc = r.somi; r.somi = q.value; r.somiSet = true; }
     }
@@ -3187,7 +3228,7 @@
   function chartWindow(c, range = S.chartRange || 'sj') {
     const t = termCfg(), lv = levelOf(c), today = todayISO();
     const ts = termsFor(lv);
-    if (range === 'hj') { const zs = ts.filter(x => x.zeugnis); const h = zs.find(x => today >= x.from && today <= x.to) || zs[0]; return [h.from, h.to]; }
+    if (range === 'hj') { const zs = ts.filter(x => x.zeugnis); const h = zs.find(x => today >= x.from && today <= x.to) || zs[0]; return [h.hjFrom || h.from, h.to]; }
     if (range === 'q') {
       if (lv === 'SI') {
         const h = ts.find(x => today >= x.from && today <= x.to) || ts[0];
@@ -3219,8 +3260,9 @@
     let g = '';
     for (let v = 1; v <= 6; v++) g += `<line x1="${padL}" x2="${W - padR}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="cg"/><text x="${padL - 9}" y="${(y(v) + 4).toFixed(1)}" class="ct" text-anchor="end">${v}</text>`;
     for (const t of termsFor(levelOf(c))) {
-      if (t.from > from && t.from <= to && !(t.key === 'HJ2' && termsFor(levelOf(c)).some(q => q.key === 'Q3'))) {
-        const xx = x(weekKey(t.from)).toFixed(1);
+      const tf = t.hjFrom || t.from;
+      if (tf > from && tf <= to && !(t.key === 'HJ2' && termsFor(levelOf(c)).some(q => q.key === 'Q3'))) {
+        const xx = x(weekKey(tf)).toFixed(1);
         g += `<line x1="${xx}" x2="${xx}" y1="${padT}" y2="${H - padB}" class="cb ${t.zeugnis ? 'z' : ''}"/><text x="${+xx + 4}" y="${padT + 10}" class="ct small">${t.short}</text>`;
       }
     }
@@ -3290,13 +3332,13 @@
       const vals = rs.map(r => r.value).filter(v => v != null);
       const avg = mean(vals);
       return `<div class="as-wrap"><button type="button" class="as-row" data-action="openAssess" data-aid="${a.id}" ${ccStyle(c)}>
-        <div class="as-main"><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}${weightOf(a) !== 1 ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''} · ${rs.length}/${students.length} eingetragen</span></div>
+        <div class="as-main"><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)}${a.prior ? ' · vom Vorgänger' : ''}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}${weightOf(a) !== 1 ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''} · ${rs.length}/${students.length} eingetragen</span></div>
         <span class="res-chip ${valCls(avg)}">Ø ${avg != null ? fmtNum(avg, 2) : '–'}</span>${icon('right')}</button>
         <button type="button" class="icon-btn plain as-del" data-action="deleteAssess" data-aid="${a.id}" aria-label="${esc(a.title)} löschen" title="Löschen">${icon('trash')}</button></div>`;
     };
     return `<div class="toolbar">${classSelect()}</div>${students.length ? kidBar(students, false) : ''}${kmPendingPanel(c)}
-      <section class="section"><div class="section-head"><h2>Schriftliche Leistungen</h2><span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="schriftlich">${icon('plus')} Arbeit</button><button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-art="muendlich">${icon('plus')} Mündliche Prüfung</button></span></div>
-        <p class="muted small pad">Klassenarbeiten bzw. Klausuren und mündliche Prüfungen – zählen 50 % der Zeugnisnote. Gewichtung je Arbeit über den Stift in der Arbeit.</p>
+      <section class="section"><div class="section-head"><h2>Schriftliche Leistungen</h2><span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="schriftlich">${icon('plus')} Arbeit</button><button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-art="muendlich">${icon('plus')} Mündliche Prüfung</button>${takeoverOf(c) ? `<button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-prior="1">${icon('plus')} Vorgänger-Arbeit</button>` : ''}</span></div>
+        <p class="muted small pad">Klassenarbeiten bzw. Klausuren und mündliche Prüfungen – zählen 50 % der Zeugnisnote. Gewichtung je Arbeit über den Stift in der Arbeit.${takeoverOf(c) ? ` Kurs übernommen am ${fmtISO(takeoverOf(c), true)}: Arbeiten des Vorgängers mit „Vorgänger-Arbeit“ anlegen – sie zählen wie eigene.` : ''}</p>
         ${exams.length ? `<div class="mini-list">${exams.map(e => `<button type="button" class="mini-row" data-action="assessFromEvent" data-eid="${e.id}" ${ccStyle(c)}><span class="dot"></span><span class="mini-date">${fmtShort(e.date)}</span><span class="mini-text"><strong>${esc(e.kind || 'Prüfung')}</strong> aus der Planung – Noten eintragen</span>${icon('right')}</button>`).join('')}</div>` : ''}
         ${schr.length ? `<div class="as-list">${schr.map(row).join('')}</div>` : ''}
         ${kmKey() ? `<button type="button" class="btn import-btn" data-action="kmPaste">${icon('copy')} Ergebnis aus der Korrektur-App einfügen</button>` : ''}
@@ -3387,7 +3429,7 @@
   // Nachschrift-To-do: wer „nicht mitgeschrieben“ hat, steht auf einem To-do „Nachschrift planen“ (zur nächsten Stunde
   // des Kurses). Haben alle eine Note, ist es erledigt. Ein gelöschtes To-do kommt nicht wieder. Namen nur lokal (nsFor = IDs).
   function nsTodoSync(d, a) {
-    if (!a || a.deleted || a.type !== 'schriftlich') return;
+    if (!a || a.deleted || a.type !== 'schriftlich' || a.prior) return;
     const missing = Object.values(d.results).filter(r => !r.deleted && r.assessmentId === a.id && r.value == null).map(r => r.studentId).sort();
     const id = 'ns-' + a.id, td = d.todos[id];
     if (td && td.deleted) return;
@@ -3444,15 +3486,18 @@
     const wNow = weightOf(a);
     const c = S.data.classes[a?.classId || preset.cid || S.classId];
     const nVok = assessmentsOf(c.id, 'vokabel').filter(x => isGram(x) === gram).length;
+    const prior = a ? !!a.prior : !!preset.prior, tk = takeoverOf(c);
+    const nPrior = assessmentsOf(c.id, 'schriftlich').filter(x => x.prior).length;
     const res = await openModal({
-      title: isNew ? (type === 'vokabel' ? (gram ? 'Neuer Test – irregular verbs' : 'Neuer Vokabeltest') : 'Neue schriftliche Leistung') : 'Bearbeiten',
+      title: isNew ? (type === 'vokabel' ? (gram ? 'Neuer Test – irregular verbs' : 'Neuer Vokabeltest') : prior ? 'Arbeit des Vorgängers' : 'Neue schriftliche Leistung') : 'Bearbeiten',
       autofocus: canHover(),
-      body: `<label class="field"><span>Bezeichnung</span><input id="m-t" maxlength="60" value="${esc(a?.title || preset.title || (type === 'vokabel' ? (gram ? `Test – irregular verbs ${nVok + 1}` : `Vokabeltest ${nVok + 1}`) : ''))}" placeholder="${type === 'vokabel' ? (gram ? 'z. B. Irregular verbs 1' : 'z. B. Vokabeltest Unit 1') : art === 'muendlich' ? 'z. B. Mündliche Prüfung' : 'z. B. Klassenarbeit 1'}"></label>
-        <label class="field"><span>Datum</span><input type="date" id="m-d" value="${a?.date || preset.date || todayISO()}"></label>
+      body: `${isNew && prior ? `<p class="muted small">Arbeit, die vor der Übernahme${tk ? ` am ${fmtISO(tk, true)}` : ''} geschrieben wurde. Sie zählt wie jede andere Arbeit zur schriftlichen Note.</p>` : ''}<label class="field"><span>Bezeichnung</span><input id="m-t" maxlength="60" value="${esc(a?.title || preset.title || (type === 'vokabel' ? (gram ? `Test – irregular verbs ${nVok + 1}` : `Vokabeltest ${nVok + 1}`) : prior ? `${isSII(c) ? 'Klausur' : 'Klassenarbeit'} ${nPrior + 1} (Vorgänger)` : ''))}" placeholder="${type === 'vokabel' ? (gram ? 'z. B. Irregular verbs 1' : 'z. B. Vokabeltest Unit 1') : art === 'muendlich' ? 'z. B. Mündliche Prüfung' : 'z. B. Klassenarbeit 1'}"></label>
+        <label class="field"><span>Datum</span><input type="date" id="m-d" value="${a?.date || preset.date || (prior && tk ? addDaysISO(tk, -1) : todayISO())}"></label>
         ${type !== 'vokabel' ? `<div class="two-col"><label class="field"><span>Art</span><select id="m-art"><option value="schriftlich" ${art !== 'muendlich' ? 'selected' : ''}>Klassenarbeit / Klausur</option><option value="muendlich" ${art === 'muendlich' ? 'selected' : ''}>Mündliche Prüfung</option></select></label>
-          <label class="field"><span>Gewichtung</span><select id="m-w">${[0.5, 1, 1.5, 2, 3].map(w => `<option value="${w}" ${Math.abs(w - wNow) < 1e-9 ? 'selected' : ''}>×${String(w).replace('.', ',')}${w === 1 ? ' (normal)' : ''}</option>`).join('')}</select></label></div>` : ''}`,
+          <label class="field"><span>Gewichtung</span><select id="m-w">${[0.5, 1, 1.5, 2, 3].map(w => `<option value="${w}" ${Math.abs(w - wNow) < 1e-9 ? 'selected' : ''}>×${String(w).replace('.', ',')}${w === 1 ? ' (normal)' : ''}</option>`).join('')}</select></label></div>
+          ${prior || tk ? `<label class="check"><input type="checkbox" id="m-prior" ${prior ? 'checked' : ''}><span>Arbeit des Vorgängers (vor der Übernahme geschrieben)</span></label>` : ''}` : ''}`,
       actions: [...(isNew ? [] : [{ label: 'Löschen', cls: 'danger', value: 'delete' }]), { label: 'Abbrechen', value: null },
-        { label: isNew ? 'Anlegen' : 'Speichern', cls: 'primary', run: root => { const t = root.querySelector('#m-t').value.trim(), d = root.querySelector('#m-d').value; if (!t) { shake(root.querySelector('#m-t')); return false; } if (!d) { shake(root.querySelector('#m-d')); return false; } const out = { title: t, date: d }; if (root.querySelector('#m-art')) { out.art = root.querySelector('#m-art').value; out.weight = +root.querySelector('#m-w').value; } return out; } }]
+        { label: isNew ? 'Anlegen' : 'Speichern', cls: 'primary', run: root => { const t = root.querySelector('#m-t').value.trim(), d = root.querySelector('#m-d').value; if (!t) { shake(root.querySelector('#m-t')); return false; } if (!d) { shake(root.querySelector('#m-d')); return false; } const out = { title: t, date: d }; if (root.querySelector('#m-art')) { out.art = root.querySelector('#m-art').value; out.weight = +root.querySelector('#m-w').value; } if (root.querySelector('#m-prior')) out.prior = root.querySelector('#m-prior').checked; return out; } }]
     });
     if (!res) return null;
     if (res === 'delete') { await deleteAssessment(a); return null; }
@@ -4353,12 +4398,15 @@
     const students = entryStudents(c.id);
     if (!students.length) return html + emptyState('Keine Kinder in diesem Kurs', '', '', 'users');
     const rows = students.map(s => ({ s, r: calc(s, t, c) }));
-    html += `<p class="muted small range-info">${isSII(c) ? 'Oberstufe: Zeugnis in Punkten. ' : 'Sek I: Noten mit Tendenz (1,7 = 2+ · 2,0 = 2 · 2,3 = 2-). '}Gewichtung: schriftlich 50 % · SoMi 50 %${c.vocab ? ' (SoMi: Tests 15 %, mündlich 85 %)' : ''}${t.parts ? ' · SoMi = Schnitt der beiden Quartale (eingetragene SoMi-Quartalsnoten gehen vor, Stern *)' : ''}${t.quarter && sii ? ' · SoMi = eingetragene SoMi-Quartalsnote (*), sonst berechnet' : ''}. Zeile antippen zum Korrigieren.</p>
+    const pt = priorTerm(c, t), psh = pt ? priorShare(c, pt) : 0;
+    const prInfo = pt ? ` <strong>Kurs übernommen am ${fmtISO(takeoverOf(c), true)}:</strong> SoMi des Vorgängers zählt ${Math.round(psh * 100)} % der SoMi${pt !== t ? ` im ${pt.label}` : ''} (Schulwochen ohne Ferien), Arbeiten des Vorgängers zählen wie eigene.${sii ? ' Volle Quartale des Vorgängers als SoMi-Quartalsnote eintragen.' : ''}` : '';
+    html += `<p class="muted small range-info">${isSII(c) ? 'Oberstufe: Zeugnis in Punkten. ' : `Sek I: Noten mit Tendenz (1,7 = 2+ · 2,0 = 2 · 2,3 = 2-), Ganzjahresnote – ${t.year ? 'Jahreszeugnis aus allen Noten des Schuljahres' : 'Halbjahreszeugnis = Zwischenstand'}. `}Gewichtung: schriftlich 50 % · SoMi 50 %${c.vocab ? ' (SoMi: Tests 15 %, mündlich 85 %)' : ''}${t.parts ? ' · SoMi = Schnitt der beiden Quartale (eingetragene SoMi-Quartalsnoten gehen vor, Stern *)' : ''}${t.quarter && sii ? ' · SoMi = eingetragene SoMi-Quartalsnote (*), sonst berechnet' : ''}.${prInfo} Zeile antippen zum Korrigieren.</p>
       ${kidBar(students, false)}
       <div class="table-wrap"><table class="ov zt">
-      <thead><tr><th>Name</th><th class="num">SoMi</th><th class="num">Schriftl.</th><th class="num">Vorschlag</th><th class="num">Zeugnis</th><th>Korrektur</th><th>Begründung</th></tr></thead>
+      <thead><tr><th>Name</th>${pt ? '<th class="num">SoMi Vorgänger</th>' : ''}<th class="num">SoMi</th><th class="num">Schriftl.</th><th class="num">Vorschlag</th><th class="num">Zeugnis</th><th>Korrektur</th><th>Begründung</th></tr></thead>
       <tbody>${rows.map(({ s, r }) => `<tr data-action="zOverride" data-sid="${s.id}" data-kid="${s.id}" tabindex="0" class="${r.override ? 'ovr' : ''}">
         <td>${esc(s.name)}</td>
+        ${pt ? (() => { const p = priorSomiOf(c, s); return `<td class="num"><button type="button" class="res-chip ${p ? valCls(p.value) : 'empty'}" data-action="zPriorSomi" data-sid="${s.id}" aria-label="SoMi des Vorgängers für ${esc(s.name)}">${p ? gradeText(c, p.value) : '+ Note'}</button></td>`; })() : ''}
         <td class="num">${r.somi != null ? fmtNum(r.somi, 2) : '–'}${r.somiSet ? '*' : ''}${r.vCount ? `<small class="sub">Vok. ${Math.round(r.vShare * 100)} %</small>` : ''}${r.quarterSomi ? `<small class="sub">${r.quarterSomi.map((q, i) => q != null ? fmtNum(q, 1) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ')}</small>` : ''}</td>
         <td class="num">${r.schr != null ? fmtNum(r.schr, 2) : '–'}</td>
         <td class="num"><span class="avg ${valCls(r.suggest)} light">${gradeText(c, r.suggest)}</span></td>
@@ -4383,6 +4431,7 @@
       body: `<div class="calc">
           ${line('Mündlich Ø', r.mAvg, plural(r.mCount, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten'))}
           ${c.vocab ? line('Vokabeltests Ø', r.vAvg, `${plural(r.vCount, 'Test', 'Tests')} · ${Math.round(r.vShare * 100)} % der SoMi`) : ''}
+          ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % der SoMi · bis ${fmtISO(addDaysISO(takeoverOf(c), -1))}${r.ownSomi != null ? ` · eigene SoMi ${fmtNum(r.ownSomi, 2)}` : ''}`) : ''}
           ${line(t.parts ? 'SoMi (Schnitt der Quartale)' : r.somiSet ? 'SoMi (Quartalsnote eingetragen)' : 'SoMi', r.somi, r.quarterSomi ? r.quarterSomi.map((q, i) => q != null ? fmtNum(q, 2) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ') + (r.quarterSet.some(Boolean) ? ' · * eingetragen' : '') : r.somiSet ? `berechnet ${r.somiCalc != null ? fmtNum(r.somiCalc, 2) : '–'}` : null)}
           ${line(r.weighted ? 'Schriftlich Ø (gewichtet)' : 'Schriftlich Ø', r.schr, plural(r.sCount, 'Arbeit', 'Arbeiten'))}
           ${line('Gesamt (50 / 50)', r.total, null)}
@@ -4408,6 +4457,24 @@
     commit(d => { d.overrides[r.key] = { id: r.key, classId: c.id, studentId: s.id, term: `${termCfg().sy}-${t.key}`, value: res.v, suggestAtTime: r.suggest, reason: res.reason, updatedAt: now() }; });
     toast('Zeugnisnote gespeichert');
   }
+  async function priorSomiDialog(c, s) { // SoMi-Note des Vorgängers für die Zeit bis zur Übernahme
+    const cur = priorSomiOf(c, s), sii = isSII(c), tk = takeoverOf(c);
+    if (!tk) return;
+    const opts = sii ? Array.from({ length: 16 }, (_, i) => 15 - i).map(p => [String(p), pointsToValue(p)]) : GRID.map(([l, v]) => [l, v]);
+    const res = await openModal({
+      title: `${s.name} · SoMi des Vorgängers`,
+      body: `<p class="muted small">SoMi-Note${sii ? ' in Punkten' : ''} für die Zeit bis ${fmtISO(addDaysISO(tk, -1), true)}${sii ? ' im Quartal der Übernahme' : ''}. Sie zählt anteilig nach Schulwochen.</p>
+        ${gradeGroups(opts.map(([l, v]) => ({ g: gOf(v), html: `<button type="button" class="pbtn ${cur && Math.abs(cur.value - v) < 1e-6 ? 'on' : ''}" data-l="${l}">${l}</button>` })), { cols: 3, two: sii })}`,
+      mount: (root, close) => root.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => close(b.dataset.l))),
+      actions: [...(cur ? [{ label: 'Entfernen', cls: 'danger', value: '__del' }] : []), { label: 'Abbrechen', value: null }]
+    });
+    if (!res) return;
+    const key = priorKey(c, s);
+    if (res === '__del') { commit(d => { d.overrides[key] = { id: key, deleted: true, updatedAt: now() }; }); toast('SoMi des Vorgängers gelöscht'); return; }
+    const v = opts.find(o => o[0] === res)[1];
+    commit(d => { d.overrides[key] = { id: key, classId: c.id, studentId: s.id, term: `${termCfg().sy}-prior-somi`, kind: 'priorSomi', value: v, label: res, updatedAt: now() }; });
+    toast(`${s.name}: SoMi Vorgänger ${sii ? res + ' P.' : res}`);
+  }
   /* ---------- SoMi-Quartalsnoten (Oberstufe) ---------- */
   function quarterSelect(c) {
     const qs = termsFor(levelOf(c)).filter(x => x.quarter);
@@ -4419,7 +4486,7 @@
     const students = entryStudents(c.id);
     if (!students.length) return emptyState('Keine Kinder in diesem Kurs', '', '', 'users');
     const unit = n => plural(n, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten');
-    const rows = students.map(s => { const r = calcRaw(s, c, q.from, q.to); return { s, r, sug: snap(c, r.somi), set: somiQOf(c, s, q.key) }; });
+    const rows = students.map(s => { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q); return { s, r, sug: snap(c, r.somi), set: somiQOf(c, s, q.key) }; });
     const done = rows.filter(x => x.set).length;
     return `<p class="muted small range-info">SoMi-Quartalsnote in Punkten für das ${q.label}. Vorschlag = Schnitt der mündlichen Noten${c.vocab ? ' und Vokabeltests' : ''} im Quartal. Eingetragene Noten zählen fürs Halbjahreszeugnis (SoMi = Schnitt der beiden Quartale) und werden mitsynchronisiert. Zeile antippen zum Eintragen · ${done} von ${students.length} eingetragen.</p>
       ${kidBar(students, false)}
@@ -4438,7 +4505,7 @@
       </div>`;
   }
   async function somiQDialog(c, s, q) {
-    const r = calcRaw(s, c, q.from, q.to), sug = snap(c, r.somi), cur = somiQOf(c, s, q.key);
+    const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), sug = snap(c, r.somi), cur = somiQOf(c, s, q.key);
     let val = cur ? cur.value : sug;
     const opts = Array.from({ length: 16 }, (_, i) => 15 - i);
     const on = (v, p) => v != null && toPoints(v) === p;
@@ -4448,6 +4515,7 @@
       body: `<div class="calc">
           ${line('Mündlich Ø', r.mAvg, plural(r.mCount, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten'))}
           ${c.vocab ? line('Vokabeltests Ø', r.vAvg, plural(r.vCount, 'Test', 'Tests')) : ''}
+          ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % · Kurs übernommen am ${fmtISO(takeoverOf(c))}${r.priorSomi == null ? ' · unter Zeugnisnoten eintragen' : ''}`) : ''}
           <div class="calc-row big"><span>Vorschlag</span><strong>${gradeText(c, sug)}</strong></div>
         </div>
         <div class="field"><span>Quartalsnote SoMi (Punkte)</span>${gradeGroups(opts.map(p => ({ g: gOf(pointsToValue(p)), html: `<button type="button" class="pbtn ${on(val, p) ? 'on' : ''} ${on(sug, p) ? 'sug' : ''}" data-p="${p}">${p}</button>` })), { cols: 3, two: true, id: 'm-g', label: 'Punkte' })}
@@ -4468,7 +4536,7 @@
   }
   async function somiQAll() {
     const c = ensureClass(), q = termsFor(levelOf(c)).find(x => x.key === S.sqTerm);
-    const open = studentsOf(c.id).map(s => ({ s, sug: snap(c, calcRaw(s, c, q.from, q.to).somi) })).filter(x => !somiQOf(c, x.s, q.key) && x.sug != null);
+    const open = studentsOf(c.id).map(s => ({ s, sug: snap(c, applyPrior(calcRaw(s, c, q.from, q.to), s, c, q).somi) })).filter(x => !somiQOf(c, x.s, q.key) && x.sug != null);
     if (!open.length) { toast('Keine offenen Vorschläge – ohne mündliche Noten gibt es keinen Vorschlag'); return; }
     const ok = await openModal({ title: 'Vorschläge übernehmen', body: `<p>${plural(open.length, 'Kind bekommt', 'Kinder bekommen')} den Vorschlag der App als Quartalsnote SoMi (${q.label}). Einzelne Noten kannst du danach antippen und ändern.</p>`, actions: [{ label: 'Abbrechen', value: null }, { label: 'Übernehmen', cls: 'primary', value: true }] });
     if (!ok) return;
@@ -4478,7 +4546,7 @@
   function exportSomiQ() {
     const c = ensureClass(), q = termsFor(levelOf(c)).find(x => x.key === S.sqTerm);
     const out = [['Kurs', 'Fach', 'Quartal', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'Vorschlag (P.)', 'Quartalsnote SoMi (P.)', 'Bemerkung']];
-    for (const s of studentsOf(c.id)) { const r = calcRaw(s, c, q.from, q.to), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? fmtNum(r.mAvg) : '', r.vAvg != null ? fmtNum(r.vAvg) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
+    for (const s of studentsOf(c.id)) { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? fmtNum(r.mAvg) : '', r.vAvg != null ? fmtNum(r.vAvg) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
     downloadCSV(`Notenheft_${safeName(c.name)}_${safeName(c.subject || '')}_SoMi_${q.key}.csv`, out);
   }
   function viewWarn(c) {
@@ -4500,7 +4568,7 @@
           <span>Blaue Briefe (2. Halbjahr, alle Kurse)</span></div>
         <input type="date" value="${dl || ''}" data-change="warnDeadline" aria-label="Frist für Blaue Briefe">
       </section>
-      ${!inHJ2() ? `<p class="muted small pad">Wird ab dem 2. Halbjahr relevant. Grundlage ist die Note auf dem Halbjahreszeugnis (${fmtISO(tc.hj1End, true)}); „jetzt“ ist der laufende Stand des 2. Halbjahres.</p>` : ''}
+      ${!inHJ2() ? `<p class="muted small pad">Wird ab dem 2. Halbjahr relevant. Grundlage ist die Note auf dem Halbjahreszeugnis (${fmtISO(tc.hj1End, true)}); „jetzt“ ist der laufende Stand ${isSII(c) ? 'des 2. Halbjahres' : 'der Jahresnote (ganzes Schuljahr)'}.</p>` : ''}
       <section class="section"><div class="section-head"><h2>Halbjahreszeugnis ${isSII(c) ? '5–6 Punkte' : 'Note 4'} – Entscheidung nötig</h2></div>
         ${need.length ? `<div class="warn-list">${need.map(row).join('')}</div>` : '<p class="muted small pad">Niemand in diesem Kurs.</p>'}</section>
       ${extra.length ? `<section class="section"><div class="section-head"><h2>Zusätzlich auffällig</h2></div><p class="muted small pad">Auf dem Halbjahreszeugnis besser als ${isSII(c) ? '5 Punkte' : '4'}, jetzt aber im Bereich ${isSII(c) ? 'unter 5 Punkten' : '5/6'}.</p><div class="warn-list">${extra.map(row).join('')}</div></section>` : ''}
@@ -4826,6 +4894,8 @@
         <label class="field"><span>Raum</span><input data-change="classRoom" value="${esc(c.room || '')}" maxlength="20" placeholder="optional"></label>
         <label class="field"><span>Stufe (bestimmt Halbjahre/Quartale und Noten bzw. Punkte)</span><select data-change="classLevel">${LEVELS.map(([k, l]) => `<option value="${k}" ${levelOf(c) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label class="field"><span>Mündliche Noten</span><select data-change="classGradeMode"><option value="woche" ${weeklyMode(c) ? 'selected' : ''}>einmal pro Woche (Standard)</option><option value="stunde" ${weeklyMode(c) ? '' : 'selected'}>für einzelne Unterrichtsstunden</option></select></label>
+        <label class="field"><span>Kurs übernommen am (leer = eigener Kurs von Schuljahresbeginn an)</span><input type="date" data-change="classTakeover" value="${esc(c.takeover || '')}"></label>
+        ${c.takeover ? `<p class="muted small">${takeoverOf(c) ? 'Arbeiten des Vorgängers unter Arbeiten/Klausuren mit „Vorgänger-Arbeit“ eintragen, seine SoMi-Noten unter Zeugnis in der Spalte „SoMi Vorgänger“. Die SoMi zählt anteilig nach Schulwochen ohne Ferien.' : 'Das Datum liegt nicht im laufenden Schuljahr und wirkt sich nicht aus.'}</p>` : ''}
         <label class="field"><span>Klassenarbeiten/Klausuren pro Halbjahr</span><select data-change="classExams"><option value="">automatisch (${examsRequired(c, 'HJ1')} im 1. / ${examsRequired(c, 'HJ2')} im 2. Halbjahr)</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${c.examsPerHj === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="check"><input type="checkbox" data-change="classNoOral" ${c.noOral ? 'checked' : ''}><span>Keine mündlichen Noten mehr eintragen (zählt nicht mehr bei fehlenden Noten und Erinnerungen)</span></label>
         <label class="check"><input type="checkbox" data-change="classVocab" ${c.vocab ? 'checked' : ''}><span>Vokabeltests in diesem Kurs (zählen 15 % der SoMi-Note)</span></label>
@@ -5963,7 +6033,7 @@
     const tc = termCfg(), t = todayISO(), cs = classesSorted().filter(c => studentsOf(c.id).length);
     const H = v => ({ v, s: 1 }), N = v => v == null ? '' : Math.round(v * 100) / 100;
     const over = [[{ v: `Notenheft – Notenübersicht Schuljahr ${tc.sy}/${String(tc.sy + 1).slice(2)} · Stand ${fmtISO(t, true)}`, s: 3 }], [],
-      [H('Kurs'), H('Fach'), H('Kinder'), H('Ø mündlich (Halbjahr)'), H('Ø Zeugnis 1. HJ'), H('Ø Zeugnis 2. HJ'), H('Arbeiten/Klausuren'), H('Tests')]];
+      [H('Kurs'), H('Fach'), H('Kinder'), H('Ø mündlich (Halbjahr)'), H('Ø Zeugnis 1. HJ'), H('Ø Zeugnis 2. HJ / Jahr'), H('Arbeiten/Klausuren'), H('Tests')]];
     const sheets = [];
     for (const c of cs) {
       const sts = studentsOf(c.id), zt = termsFor(levelOf(c)).filter(x => x.zeugnis);
@@ -5971,22 +6041,24 @@
       const schr = assessmentsOf(c.id, 'schriftlich'), vok = assessmentsOf(c.id, 'vokabel');
       const ents = entriesOf(c.id, tc.start, tc.end);
       const weeks = [...new Set(ents.map(e => weekKey(e.date)))].sort();
-      const head = [H('Name'), H('Ø mündlich'), H('Tendenz'), ...zt.flatMap(z => [H(`SoMi ${z.short}`), H(`schriftl. ${z.short}`), H(`Vorschlag ${z.short}`), H(`Zeugnis ${z.short}`), H(`Begründung ${z.short}`)]),
+      const tk = takeoverOf(c);
+      const head = [H('Name'), H('Ø mündlich'), H('Tendenz'), ...(tk ? [H('SoMi Vorgänger')] : []), ...zt.flatMap(z => [H(`SoMi ${z.short}`), H(`schriftl. ${z.short}`), H(`Vorschlag ${z.short}`), H(`Zeugnis ${z.short}`), H(`Begründung ${z.short}`)]),
         ...schr.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...vok.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...weeks.map(w => H(`KW ${isoWeek(parseISO(w))}`))];
-      const rows = [[{ v: `${clsLabel(c)} – ${levelLabel(c)} · ${plural(sts.length, 'Kind', 'Kinder')}`, s: 3 }], [], head];
+      const rows = [[{ v: `${clsLabel(c)} – ${levelLabel(c)} · ${plural(sts.length, 'Kind', 'Kinder')}${tk ? ` · übernommen am ${fmtISO(tk, true)}` : ''}`, s: 3 }], [], head];
       const zAvg = zt.map(() => []), mAvg = [];
       for (const st of sts) {
         const se = ents.filter(e => e.studentId === st.id), m = stats(se.filter(e => e.date >= hf && e.date <= ht));
         if (m.avg != null) mAvg.push(m.avg);
         const row = [pseudo ? { v: st.km || st.code || '?', kz: st.km || null } : st.name, N(m.avg), TREND_T[m.trend] || ''];
+        if (tk) { const p = priorSomiOf(c, st); row.push(p ? gradeText(c, p.value) : ''); }
         zt.forEach((z, i) => { const r = calc(st, z, c); if (r.final != null) zAvg[i].push(r.final);
           row.push(N(r.somi), N(r.schr), r.suggest != null ? gradeText(c, r.suggest) : '', r.final != null ? gradeText(c, r.final) : '', r.override?.reason || ''); });
         for (const a of [...schr, ...vok]) { const r = resultOf(a.id, st.id); row.push(!r ? '' : r.value == null ? 'fehlte' : gradeText(c, r.value)); }
         for (const w of weeks) { const es = se.filter(e => weekKey(e.date) === w); row.push(es.map(e => e.kind === 'note' ? e.grade : e.kind === 'fehlte' ? 'f' : '–').join(' ')); }
         rows.push(row);
       }
-      rows.push([], [H('Kursschnitt'), N(mAvg.length ? mean(mAvg) : null), '', ...zt.flatMap((z, i) => ['', '', '', zAvg[i].length ? gradeText(c, mean(zAvg[i])) : '', ''])]);
-      sheets.push({ name: `${c.name} ${c.subject || ''}`.trim(), rows, cols: [26, 11, 13, ...zt.flatMap(() => [10, 11, 12, 11, 24]), ...schr.map(() => 16), ...vok.map(() => 14), ...weeks.map(() => 8)], freeze: 3 });
+      rows.push([], [H('Kursschnitt'), N(mAvg.length ? mean(mAvg) : null), '', ...(tk ? [''] : []), ...zt.flatMap((z, i) => ['', '', '', zAvg[i].length ? gradeText(c, mean(zAvg[i])) : '', ''])]);
+      sheets.push({ name: `${c.name} ${c.subject || ''}`.trim(), rows, cols: [26, 11, 13, ...(tk ? [14] : []), ...zt.flatMap(() => [10, 11, 12, 11, 24]), ...schr.map(() => 16), ...vok.map(() => 14), ...weeks.map(() => 8)], freeze: 3 });
       over.push([c.name, c.subject || '', sts.length, N(mAvg.length ? mean(mAvg) : null), ...zt.slice(0, 2).map((z, i) => zAvg[i].length ? gradeText(c, mean(zAvg[i])) : ''), schr.length, vok.length]);
     }
     return [{ name: 'Übersicht', rows: over, cols: [14, 16, 8, 20, 16, 16, 18, 8] }, ...sheets];
@@ -6262,6 +6334,7 @@
     classNoOral(v, el) { if (S.courseId) updateClass(S.courseId, { noOral: el.checked }); },
     classGradeMode(v) { if (S.courseId) updateClass(S.courseId, { gradeMode: v === 'stunde' ? 'stunde' : 'woche' }); },
     classExams(v) { if (S.courseId) updateClass(S.courseId, { examsPerHj: v ? +v : null }); },
+    classTakeover(v) { if (S.courseId) { updateClass(S.courseId, { takeover: /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null }); render(); } },
     backupImport(v, el) { const file = el.files && el.files[0]; el.value = ''; importBackup(file); }
   };
 
@@ -6388,7 +6461,7 @@
     notenTab(d) { S.notenTab = d.tab; S.detailStudent = null; S.assessId = null; render(); },
     openAssess(d) { S.assessId = d.aid; S.vIdx = 0; S.vHalf = false; S.vMode = 'karte'; render(); window.scrollTo(0, 0); },
     closeAssess() { S.assessId = null; render(); },
-    async newAssess(d) { const id = await editAssessment(null, { type: d.type, art: d.art, scale: d.scale, cid: S.classId }); if (id) { S.assessId = id; S.vIdx = 0; S.vMode = 'karte'; render(); } },
+    async newAssess(d) { const id = await editAssessment(null, { type: d.type, art: d.art, scale: d.scale, prior: d.prior === '1', cid: S.classId }); if (id) { S.assessId = id; S.vIdx = 0; S.vMode = 'karte'; render(); } },
     async assessFromEvent(d) {
       const e = S.data.events[d.eid];
       const n = assessmentsOf(e.classId, 'schriftlich').length + 1;
@@ -6415,6 +6488,7 @@
     async zSomiQ(d) { const c = ensureClass(); await somiQDialog(c, S.data.students[d.sid], termsFor(levelOf(c)).find(x => x.key === S.sqTerm)); afterKidEntry(); },
     somiQAll() { somiQAll(); },
     exportSomiQ() { exportSomiQ(); },
+    async zPriorSomi(d) { const c = ensureClass(); await priorSomiDialog(c, S.data.students[d.sid]); afterKidEntry(); },
     async zOverride(d) { const c = ensureClass(); await overrideDialog(c, S.data.students[d.sid], termsFor(levelOf(c)).find(x => x.key === S.zTerm)); afterKidEntry(); },
     printConference() { printConference(); },
     exportZeugnis() { exportZeugnis(); },
@@ -6861,5 +6935,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall };
+    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();
