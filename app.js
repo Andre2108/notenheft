@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6.4';
+  const APP_VERSION = '7.6.5';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -781,6 +781,13 @@
   const testKind = a => isGram(a) ? 'Test – irregular verbs' : 'Vokabeltest';
   const snap = (c, v) => v == null ? null : isSII(c) ? pointsToValue(toPoints(v)) : gridValue(gridLabel(v));
   const gradeText = (c, v) => v == null ? '–' : isSII(c) ? fmtPts(toPoints(v)) : gridLabel(v);
+  // Durchschnitte: Sek I als Note mit Komma (2,33), Oberstufe in Punkten mit einer Nachkommastelle (10,0 P.).
+  // Ohne Kurs gilt der gerade gewählte Kurs.
+  const curCls = () => S.data && S.data.classes ? S.data.classes[S.classId] : null;
+  // Punkte stückweise linear zwischen den Rasternoten (2+ = 1,7 → 12 P., 2 → 11 P.), damit eine einzelne Note genau ihre Punktzahl zeigt
+  const ptsAvg = v => { if (v <= GRID[0][1]) return 15; for (let i = 1; i < GRID.length; i++) if (v <= GRID[i][1]) { const [, a] = GRID[i - 1], [, b] = GRID[i]; return 15 - (i - 1) - (v - a) / (b - a); } return 0; };
+  const avgNum = (v, d = 2, c = curCls()) => v == null || isNaN(v) ? '' : isSII(c) ? fmtNum(ptsAvg(v), 1) : fmtNum(v, d);
+  const avgText = (v, d = 2, c = curCls()) => v == null || isNaN(v) ? '–' : avgNum(v, d, c) + (isSII(c) ? ' P.' : '');
   const valCls = v => avgCls(v);
 
   function schoolYearStart() { const t = new Date(); return t.getMonth() + 1 >= 8 ? t.getFullYear() : t.getFullYear() - 1; }
@@ -2950,7 +2957,7 @@
           <span class="rstat" aria-hidden="true">${es.length ? icon('check') : ''}</span>
           <span class="name">${esc(s.name)}${es.length ? '' : ' <em class="open-tag">fehlt</em>'}</span>
           <span class="chips">${es.map(chip).join('')}</span>
-          ${avg != null ? `<span class="wavg">Ø ${fmtNum(avg, 1)}</span>` : ''}
+          ${avg != null ? `<span class="wavg">Ø ${avgText(avg, 1)}</span>` : ''}
         </div>
         <div class="gbtns">${GRADES.map(n => `<button type="button" class="gbtn g${n} ${cur && cur.kind === 'note' && cur.grade === n ? 'cur' : ''}" data-action="addGrade" data-sid="${s.id}" data-g="${n}" aria-label="Note ${n} für ${esc(s.name)}">${n}</button>`).join('')}<button type="button" class="gbtn absent ${cur && cur.kind === 'fehlte' ? 'cur' : ''}" data-action="addAbsent" data-sid="${s.id}" title="fehlte (nicht anwesend)" aria-label="${esc(s.name)} fehlte">F</button><button type="button" class="gbtn more" data-action="more" data-sid="${s.id}" aria-label="Weitere Optionen für ${esc(s.name)}">…</button></div>
       </div>`;
@@ -2990,7 +2997,7 @@
     const st = `style="--cols:${cols.length}"`;
     const head = `<div class="rg rg-h" ${st}><span>Kind</span>${cols.map(d => `<span class="${d && d === cd ? 'cur' : ''}">${d ? `${WD[wdOf(d)]} ${parseISO(d).getDate()}.` : `KW ${isoWeek(parseISO(S.weekStart))}`}</span>`).join('')}<span>Ø HJ</span></div>`;
     const rows = list.map(s => { const g = hj.get(s.id) || [];
-      return `<div class="rg ${byS.has(s.id) ? '' : 'open'} ${sel && sel.sid === s.id ? 'sel' : ''}" ${st} data-kid="${s.id}" id="st-${s.id}"><span class="rn">${esc(s.name)}</span>${cols.map(d => cell(s, d)).join('')}<span class="ra">${g.length ? fmtNum(mean(g.map(e => e.grade)), 1) : '–'}</span></div>`; }).join('');
+      return `<div class="rg ${byS.has(s.id) ? '' : 'open'} ${sel && sel.sid === s.id ? 'sel' : ''}" ${st} data-kid="${s.id}" id="st-${s.id}"><span class="rn">${esc(s.name)}</span>${cols.map(d => cell(s, d)).join('')}<span class="ra">${g.length ? avgText(mean(g.map(e => e.grade)), 1, cls) : '–'}</span></div>`; }).join('');
     const ss = sel && S.data.students[sel.sid];
     let pad = '';
     if (ss) {
@@ -3057,7 +3064,7 @@
       ${list.length <= 40 ? `<div class="card-dots">${list.map((x, i) => `<i class="${i === S.cardIdx ? 'on' : byS.has(x.id) ? 'done' : ''}"></i>`).join('')}</div>` : ''}
       <div class="card-name">${esc(s.name)}</div>
       <div class="card-info"><span class="muted">Diese Woche:</span> ${es.length ? es.map(chip).join('') : '<span class="muted">noch nichts</span>'}</div>
-      <div class="card-info muted">Ø Halbjahr <strong class="avg-inline">${fmtNum(st.avg)}</strong> · ${plural(st.count, 'Note', 'Noten')}</div>
+      <div class="card-info muted">Ø Halbjahr <strong class="avg-inline">${avgText(st.avg, 2, cls)}</strong> · ${plural(st.count, 'Note', 'Noten')}</div>
       ${(() => { const cur = es.find(e => e.date === currentDay(s.id)); return cur ? `<div class="card-info cur-info">${weeklyMode(cls) ? 'Diese Woche' : 'Am'} ${WD[wdOf(cur.date)]} ${fmtISO(cur.date)} schon: <strong>${esc(labelEntry(cur))}</strong> – antippen ersetzt den Eintrag</div>` : ''; })()}
       <div class="big-grades">${GRADES.map(n => `<button type="button" class="gbtn big g${n} ${es.some(e => e.date === currentDay(s.id) && e.kind === 'note' && e.grade === n) ? 'cur' : ''}" data-action="cardGrade" data-g="${n}" aria-label="Note ${n}">${n}</button>`).join('')}</div>
       <div class="card-extra">
@@ -3152,11 +3159,11 @@
       <thead><tr>${th('name', 'Name')}${th('avg', 'mündl. Ø', 'num')}<th class="num" title="SoMi = mündlich + Vokabeltests">SoMi</th><th class="num" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
       <tbody>${rows.map(({ s, st }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
         <td>${esc(s.name)}</td>
-        <td class="num"><span class="avg ${avgCls(st.avg)}">${fmtNum(st.avg)}</span></td>
-        <td class="num">${rows.find(x => x.s === s)?.cr?.somi != null ? fmtNum(rows.find(x => x.s === s).cr.somi) : '–'}</td>
-        <td class="num">${rows.find(x => x.s === s)?.cr?.schr != null ? fmtNum(rows.find(x => x.s === s).cr.schr) : '–'}</td>
+        <td class="num"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
+        <td class="num">${rows.find(x => x.s === s)?.cr?.somi != null ? avgText(rows.find(x => x.s === s).cr.somi) : '–'}</td>
+        <td class="num">${rows.find(x => x.s === s)?.cr?.schr != null ? avgText(rows.find(x => x.s === s).cr.schr) : '–'}</td>
         <td class="num">${trendHtml(st.trend)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Kursschnitt</td><td class="num">${fmtNum(avgs.length ? mean(avgs) : null)}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.somi).filter(x => x != null); return fmtNum(v.length ? mean(v) : null); })()}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.schr).filter(x => x != null); return fmtNum(v.length ? mean(v) : null); })()}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Kursschnitt</td><td class="num">${avgText(avgs.length ? mean(avgs) : null)}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.somi).filter(x => x != null); return avgText(v.length ? mean(v) : null); })()}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.schr).filter(x => x != null); return avgText(v.length ? mean(v) : null); })()}</td><td></td></tr></tfoot>
     </table></div>`;
   }
   function matrixCells(ents) {
@@ -3167,7 +3174,7 @@
     if (!es || !es.length) return { txt: '', avg: null };
     const g = es.filter(e => e.kind === 'note').map(e => e.grade);
     const f = es.filter(e => e.kind === 'fehlte').length;
-    if (g.length) { const a = mean(g); return { txt: g.length === 1 ? String(g[0]) : fmtNum(a, 1), avg: a, f }; }
+    if (g.length) { const a = mean(g); return { txt: g.length === 1 && !isSII(curCls()) ? String(g[0]) : avgNum(a, 1), avg: a, f }; }
     return { txt: f ? 'f' : '–', avg: null, f };
   }
   function matrixTable(rows, ents) {
@@ -3178,7 +3185,7 @@
       <tbody>${rows.map(({ s, st }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0"><td title="${esc(s.name)}">${esc(s.name)}</td>${weeks.map(w => {
         const c = weekCell(cells.get(s.id + '|' + w));
         return `<td>${c.txt ? `<span class="mcell ${c.avg != null ? avgCls(c.avg) : 'f'}">${c.txt}</span>` : ''}</td>`;
-      }).join('')}<td><span class="mcell ${avgCls(st.avg)}">${fmtNum(st.avg, 1)}</span></td></tr>`).join('')}</tbody>
+      }).join('')}<td><span class="mcell ${avgCls(st.avg)}">${avgText(st.avg, 1)}</span></td></tr>`).join('')}</tbody>
     </table></div>`;
   }
   function dirHtml(dir) {
@@ -3203,7 +3210,7 @@
           const r = calc(s, t, c);
           return `<div class="term-card ${t.key === cur.key ? 'cur' : ''} ${t.zeugnis ? 'z' : ''}"><span>${t.short}</span>
             <strong class="${r.final == null ? 'muted' : ''}">${gradeText(c, r.final)}</strong>${r.override ? dirHtml(r.dir) || '<span class="dir">manuell</span>' : ''}
-            <small>${r.somi != null ? 'SoMi ' + fmtNum(r.somi, 1) : ''}${r.schr != null ? ' · schr. ' + fmtNum(r.schr, 1) : ''}</small></div>`;
+            <small>${r.somi != null ? 'SoMi ' + avgText(r.somi, 1, c) : ''}${r.schr != null ? ' · schr. ' + avgText(r.schr, 1, c) : ''}</small></div>`;
         }).join('')}</div>
       </section>
       <section class="panel"><div class="section-head tight"><h3>Entwicklung</h3>${chartRangeSeg()}</div>
@@ -3223,7 +3230,7 @@
           return `<div class="wk-row">
             <div class="wk-l">KW ${isoWeek(ws)}<small>${fmtDate(ws)}–${fmtDate(addDays(ws, 6))}</small></div>
             <div class="chips">${es.map(chip).join('')}</div>
-            <div class="wk-avg">${cc.avg != null ? 'Ø ' + fmtNum(cc.avg, 1) : ''}</div>
+            <div class="wk-avg">${cc.avg != null ? 'Ø ' + avgText(cc.avg, 1) : ''}</div>
             ${notes.length ? `<div class="wk-notes">${notes.map(e => `${WD[wdOf(e.date)]}: ${esc(e.note)}`).join(' · ')}</div>` : ''}
           </div>`;
         }).join('') : '<p class="muted">In diesem Schuljahr noch keine mündlichen Noten.</p>'}
@@ -3287,7 +3294,7 @@
     const today = todayISO();
     if (today >= from && today <= to) { const xx = x(weekKey(today)).toFixed(1); g += `<line x1="${xx}" x2="${xx}" y1="${padT}" y2="${H - padB}" class="cnow"/>`; }
     const line = weekly.length > 1 ? `<path d="${weekly.map((p, i) => `${i ? 'L' : 'M'}${x(p.wk).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}" class="cl-m"/>` : '';
-    const tipM = p => `KW ${isoWeek(parseISO(p.wk))}: mündlich Ø ${fmtNum(p.v, 1)} (${plural(p.n, 'Note', 'Noten')})`;
+    const tipM = p => `KW ${isoWeek(parseISO(p.wk))}: mündlich Ø ${avgText(p.v, 1)} (${plural(p.n, 'Note', 'Noten')})`;
     const dots = weekly.map(p => `<circle cx="${x(p.wk).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="4.5" class="cm"/><circle cx="${x(p.wk).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="13" class="hit" data-tip="${esc(tipM(p))}"/>`).join('');
     const marks = pts.map(p => {
       const xx = x(p.wk), yy = y(p.v);
@@ -3341,7 +3348,7 @@
       const avg = mean(vals);
       return `<div class="as-wrap"><button type="button" class="as-row" data-action="openAssess" data-aid="${a.id}" ${ccStyle(c)}>
         <div class="as-main"><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)}${a.prior ? ' · vom Vorgänger' : ''}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}${weightOf(a) !== 1 ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''} · ${rs.length}/${students.length} eingetragen</span></div>
-        <span class="res-chip ${valCls(avg)}">Ø ${avg != null ? fmtNum(avg, 2) : '–'}</span>${icon('right')}</button>
+        <span class="res-chip ${valCls(avg)}">Ø ${avg != null ? avgText(avg, 2, c) : '–'}</span>${icon('right')}</button>
         <button type="button" class="icon-btn plain as-del" data-action="deleteAssess" data-aid="${a.id}" aria-label="${esc(a.title)} löschen" title="Löschen">${icon('trash')}</button></div>`;
     };
     return `<div class="toolbar">${classSelect()}</div>${students.length ? kidBar(students, false) : ''}${kmPendingPanel(c)}
@@ -3367,7 +3374,7 @@
         const vals = rs.filter(r => r && r.value != null).map(r => r.value);
         const avg = mean(vals);
         return `<tr data-action="studentDetail" data-sid="${s.id}" data-kid="${s.id}" tabindex="0"><td>${esc(s.name)}</td>${ra.map(([a, r]) => `<td>${!r ? '' : r.value == null ? '<span class="mcell f">f</span>' : `<span class="mcell ${valCls(r.value)}" title="${esc(testPts(a, r))}">${esc(r.label)}</span>`}</td>`).join('')}
-          <td>${avg != null ? `<span class="mcell ${valCls(avg)}">${fmtNum(avg, 1)}</span>` : ''}</td></tr>`;
+          <td>${avg != null ? `<span class="mcell ${valCls(avg)}">${avgText(avg, 1)}</span>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
   function viewAssessment(a) {
@@ -3378,7 +3385,7 @@
     const spiegel = [1, 2, 3, 4, 5, 6].map(n => vals.filter(v => Math.round(v + 1e-9) === n || (n === 1 && v < 1)).length);
     let html = `<div class="subhead"><button type="button" class="btn ghost" data-action="closeAssess">${icon('left')} Arbeiten/Klausuren</button></div>
       <section class="panel as-head" ${ccStyle(c)}><div><h2>${esc(a.title)}</h2><p class="muted small">${esc(clsLabel(c))} · ${fmtLong(a.date)} · ${a.type === 'vokabel' ? (isGram(a) ? 'Test – irregular verbs, 30 Lücken – zählt wie ein Vokabeltest' : 'Vokabeltest, max. 10 Punkte') : a.art === 'muendlich' ? 'mündliche Prüfung (zählt zum schriftlichen Teil)' : 'schriftliche Leistung'}${a.type !== 'vokabel' ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</p>
-        <div class="spiegel">${spiegel.map((n, i) => `<span class="g${i + 1}"><b>${i + 1}</b>${n}</span>`).join('')}<span class="sp-avg">Ø ${vals.length ? fmtNum(mean(vals), 2) : '–'}</span></div></div>
+        <div class="spiegel">${spiegel.map((n, i) => `<span class="g${i + 1}"><b>${i + 1}</b>${n}</span>`).join('')}<span class="sp-avg">Ø ${vals.length ? avgText(mean(vals), 2, c) : '–'}</span></div></div>
         <button type="button" class="icon-btn plain" data-action="editAssess" data-aid="${a.id}" aria-label="Bearbeiten">${icon('pencil')}</button></section>
       ${a.km ? `<p class="muted small">Noten aus dem Klausurmanager übernommen.${a.kmMissing && a.kmMissing.length ? ` Ohne Kind im Kurs: ${esc(a.kmMissing.join(', '))} – Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.` : ''}</p>` : ''}
       <div class="progress-line"><div class="bar" ${ccStyle(c)}><div style="width:${students.length ? Math.round(done / students.length * 100) : 0}%"></div></div><span>${done}/${students.length} eingetragen</span></div>`;
@@ -4449,8 +4456,8 @@
       <tbody>${rows.map(({ s, r }) => `<tr data-action="zOverride" data-sid="${s.id}" data-kid="${s.id}" tabindex="0" class="${r.override ? 'ovr' : ''}">
         <td>${esc(s.name)}</td>
         ${pt ? (() => { const p = priorSomiOf(c, s); return `<td class="num"><button type="button" class="res-chip ${p ? valCls(p.value) : 'empty'}" data-action="zPriorSomi" data-sid="${s.id}" aria-label="SoMi des Vorgängers für ${esc(s.name)}">${p ? gradeText(c, p.value) : '+ Note'}</button></td>`; })() : ''}
-        <td class="num">${r.somi != null ? fmtNum(r.somi, 2) : '–'}${r.somiSet ? '*' : ''}${r.vCount ? `<small class="sub">Vok. ${Math.round(r.vShare * 100)} %</small>` : ''}${r.quarterSomi ? `<small class="sub">${r.quarterSomi.map((q, i) => q != null ? fmtNum(q, 1) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ')}</small>` : ''}</td>
-        <td class="num">${r.schr != null ? fmtNum(r.schr, 2) : '–'}</td>
+        <td class="num">${r.somi != null ? avgText(r.somi, 2, c) : '–'}${r.somiSet ? '*' : ''}${r.vCount ? `<small class="sub">Vok. ${Math.round(r.vShare * 100)} %</small>` : ''}${r.quarterSomi ? `<small class="sub">${r.quarterSomi.map((q, i) => q != null ? avgText(q, 1, c) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ')}</small>` : ''}</td>
+        <td class="num">${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td>
         <td class="num"><span class="avg ${valCls(r.suggest)} light">${gradeText(c, r.suggest)}</span></td>
         <td class="num"><span class="avg ${valCls(r.final)}">${gradeText(c, r.final)}</span></td>
         <td>${r.override ? (dirHtml(r.dir) || '<span class="dir">manuell</span>') : ''}</td>
@@ -4467,14 +4474,14 @@
     let val = r.final;
     const opts = sii ? Array.from({ length: 16 }, (_, i) => 15 - i).map(p => [String(p), pointsToValue(p), `${p}`]) : GRID.map(([l, v]) => [l, v, l]);
     const sel = v => v != null && opts.find(o => Math.abs(o[1] - v) < 1e-6);
-    const line = (l, v, n) => `<div class="calc-row"><span>${l}</span><strong>${v != null ? fmtNum(v, 2) : '–'}</strong>${n != null ? `<small>${n}</small>` : ''}</div>`;
+    const line = (l, v, n) => `<div class="calc-row"><span>${l}</span><strong>${v != null ? avgText(v, 2, c) : '–'}</strong>${n != null ? `<small>${n}</small>` : ''}</div>`;
     const res = await openModal({
       title: `${s.name} · ${t.label}`,
       body: `<div class="calc">
           ${line('Mündlich Ø', r.mAvg, plural(r.mCount, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten'))}
           ${c.vocab ? line('Vokabeltests Ø', r.vAvg, `${plural(r.vCount, 'Test', 'Tests')} · ${Math.round(r.vShare * 100)} % der SoMi`) : ''}
-          ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % der SoMi · bis ${fmtISO(addDaysISO(takeoverOf(c), -1))}${r.ownSomi != null ? ` · eigene SoMi ${fmtNum(r.ownSomi, 2)}` : ''}`) : ''}
-          ${line(t.parts ? 'SoMi (Schnitt der Quartale)' : r.somiSet ? 'SoMi (Quartalsnote eingetragen)' : 'SoMi', r.somi, r.quarterSomi ? r.quarterSomi.map((q, i) => q != null ? fmtNum(q, 2) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ') + (r.quarterSet.some(Boolean) ? ' · * eingetragen' : '') : r.somiSet ? `berechnet ${r.somiCalc != null ? fmtNum(r.somiCalc, 2) : '–'}` : null)}
+          ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % der SoMi · bis ${fmtISO(addDaysISO(takeoverOf(c), -1))}${r.ownSomi != null ? ` · eigene SoMi ${avgText(r.ownSomi, 2, c)}` : ''}`) : ''}
+          ${line(t.parts ? 'SoMi (Schnitt der Quartale)' : r.somiSet ? 'SoMi (Quartalsnote eingetragen)' : 'SoMi', r.somi, r.quarterSomi ? r.quarterSomi.map((q, i) => q != null ? avgText(q, 2, c) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ') + (r.quarterSet.some(Boolean) ? ' · * eingetragen' : '') : r.somiSet ? `berechnet ${r.somiCalc != null ? avgText(r.somiCalc, 2, c) : '–'}` : null)}
           ${line(r.weighted ? 'Schriftlich Ø (gewichtet)' : 'Schriftlich Ø', r.schr, plural(r.sCount, 'Arbeit', 'Arbeiten'))}
           ${line('Gesamt (50 / 50)', r.total, null)}
           <div class="calc-row big"><span>Vorschlag</span><strong>${gradeText(c, r.suggest)}</strong></div>
@@ -4536,8 +4543,8 @@
       <thead><tr><th>Name</th><th class="num">Mündlich Ø</th>${c.vocab ? '<th class="num">Vok. Ø</th>' : ''}<th class="num">Vorschlag</th><th class="num">Quartalsnote SoMi</th><th>Bemerkung</th></tr></thead>
       <tbody>${rows.map(({ s, r, sug, set }) => `<tr data-action="zSomiQ" data-sid="${s.id}" data-kid="${s.id}" tabindex="0" class="${set ? 'ovr' : ''}">
         <td>${esc(s.name)}</td>
-        <td class="num">${r.mAvg != null ? fmtNum(r.mAvg, 2) : '–'}<small class="sub">${unit(r.mCount)}</small></td>
-        ${c.vocab ? `<td class="num">${r.vAvg != null ? fmtNum(r.vAvg, 2) : '–'}</td>` : ''}
+        <td class="num">${r.mAvg != null ? avgText(r.mAvg, 2, c) : '–'}<small class="sub">${unit(r.mCount)}</small></td>
+        ${c.vocab ? `<td class="num">${r.vAvg != null ? avgText(r.vAvg, 2, c) : '–'}</td>` : ''}
         <td class="num"><span class="avg ${valCls(sug)} light">${gradeText(c, sug)}</span></td>
         <td class="num">${set ? `<span class="avg ${valCls(set.value)}">${gradeText(c, set.value)}</span>` : '<span class="muted">offen</span>'}</td>
         <td class="reason">${set ? esc(set.reason || '') : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -4551,7 +4558,7 @@
     let val = cur ? cur.value : sug;
     const opts = Array.from({ length: 16 }, (_, i) => 15 - i);
     const on = (v, p) => v != null && toPoints(v) === p;
-    const line = (l, v, n) => `<div class="calc-row"><span>${l}</span><strong>${v != null ? fmtNum(v, 2) : '–'}</strong>${n != null ? `<small>${n}</small>` : ''}</div>`;
+    const line = (l, v, n) => `<div class="calc-row"><span>${l}</span><strong>${v != null ? avgText(v, 2, c) : '–'}</strong>${n != null ? `<small>${n}</small>` : ''}</div>`;
     const res = await openModal({
       title: `${s.name} · SoMi ${q.label}`,
       body: `<div class="calc">
@@ -4588,7 +4595,7 @@
   function exportSomiQ() {
     const c = ensureClass(), q = termsFor(levelOf(c)).find(x => x.key === S.sqTerm);
     const out = [['Kurs', 'Fach', 'Quartal', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'Vorschlag (P.)', 'Quartalsnote SoMi (P.)', 'Bemerkung']];
-    for (const s of studentsOf(c.id)) { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? fmtNum(r.mAvg) : '', r.vAvg != null ? fmtNum(r.vAvg) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
+    for (const s of studentsOf(c.id)) { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
     downloadCSV(`Notenheft_${safeName(c.name)}_${safeName(c.subject || '')}_SoMi_${q.key}.csv`, out);
   }
   function viewWarn(c) {
@@ -4599,7 +4606,7 @@
     const need = info.filter(w => w.was4), extra = info.filter(w => !w.was4 && !w.was56 && w.drift), already = info.filter(w => w.was56);
     const status = w => w.now == null ? '<span class="pill soft">noch keine Noten</span>' : w.drift ? `<span class="pill red">abdriftend</span>` : w.border ? '<span class="pill amber">grenzwertig</span>' : '<span class="pill green">stabil</span>';
     const row = w => `<div class="warn-row ${w.warned ? 'done' : ''}">
-        <div class="wr-name"><strong>${esc(w.s.name)}</strong><span>Halbjahreszeugnis <b>${gradeText(c, w.hj1)}</b> · jetzt <b>${w.now != null ? gradeText(c, w.nowSuggest) : '–'}</b>${w.now != null ? ` (${fmtNum(w.now, 2)})` : ''}</span></div>
+        <div class="wr-name"><strong>${esc(w.s.name)}</strong><span>Halbjahreszeugnis <b>${gradeText(c, w.hj1)}</b> · jetzt <b>${w.now != null ? gradeText(c, w.nowSuggest) : '–'}</b>${w.now != null ? ` (${avgText(w.now, 2, c)})` : ''}</span></div>
         ${status(w)}
         <label class="warn-check"><input type="checkbox" data-change="toggleWarn" data-key="${w.key}" data-cid="${c.id}" data-sid="${w.s.id}" ${w.warned ? 'checked' : ''}><span>gewarnt${w.warned ? `<small>${fmtISO(w.warned.date, true)}</small>` : ''}</span></label>
       </div>`;
@@ -4678,7 +4685,7 @@
     const results = assessmentsOf(c.id).map(a => ({ a, r: resultOf(a.id, sid) })).filter(x => x.r);
     const html = `<p class="pd-sub"><strong>${esc(s.name)}</strong> · ${esc(clsLabel(c))} · Schuljahr ${termCfg().sy}/${String(termCfg().sy + 1).slice(2)}</p>
       <table class="pt"><thead><tr><th>Zeitraum</th><th>Mündlich Ø</th>${c.vocab ? '<th>Vokabeln Ø</th>' : ''}<th>SoMi</th><th>Schriftlich Ø</th><th>Zeugnis/Stand</th></tr></thead><tbody>
-      ${terms.map(t => { const r = calc(s, t, c); return `<tr class="${t.zeugnis ? 'z' : ''}"><td>${t.label}</td><td>${r.mAvg != null ? fmtNum(r.mAvg, 2) : '–'}</td>${c.vocab ? `<td>${r.vAvg != null ? fmtNum(r.vAvg, 2) : '–'}</td>` : ''}<td>${r.somi != null ? fmtNum(r.somi, 2) : '–'}</td><td>${r.schr != null ? fmtNum(r.schr, 2) : '–'}</td><td><strong>${gradeText(c, r.final)}</strong>${r.override ? ' (korrigiert)' : ''}</td></tr>`; }).join('')}
+      ${terms.map(t => { const r = calc(s, t, c); return `<tr class="${t.zeugnis ? 'z' : ''}"><td>${t.label}</td><td>${r.mAvg != null ? avgText(r.mAvg, 2, c) : '–'}</td>${c.vocab ? `<td>${r.vAvg != null ? avgText(r.vAvg, 2, c) : '–'}</td>` : ''}<td>${r.somi != null ? avgText(r.somi, 2, c) : '–'}</td><td>${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td><td><strong>${gradeText(c, r.final)}</strong>${r.override ? ' (korrigiert)' : ''}</td></tr>`; }).join('')}
       </tbody></table>
       <h2>Entwicklung im Schuljahr</h2><div class="pd-chart">${studentChartSVG(s, c, 680, 'sj')}</div>
       ${results.length ? `<h2>Tests &amp; Arbeiten</h2><table class="pt"><tbody>${results.map(({ a, r }) => `<tr><td>${fmtISO(a.date, true)}</td><td>${esc(a.title)}</td><td>${r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} – ${esc(r.label)}` : esc(r.label)}</td></tr>`).join('')}</tbody></table>` : ''}
@@ -4692,7 +4699,7 @@
     const rows = zeugnisRows(c, t);
     printDoc(`Zeugniskonferenz – ${clsLabel(c)}`, `<p class="pd-sub">${t.label} (${fmtISO(t.from, true)}–${fmtISO(t.to, true)}) · Gewichtung schriftlich 50 % / SoMi 50 %</p>
       <table class="pt"><thead><tr><th>Name</th><th>SoMi</th><th>Schriftl.</th><th>Vorschlag</th><th>Zeugnis</th><th>Korrektur</th><th>Begründung</th></tr></thead><tbody>
-      ${rows.map(({ s, r }) => `<tr><td>${esc(s.name)}</td><td>${r.somi != null ? fmtNum(r.somi, 2) : '–'}</td><td>${r.schr != null ? fmtNum(r.schr, 2) : '–'}</td><td>${gradeText(c, r.suggest)}</td><td><strong>${gradeText(c, r.final)}</strong></td><td>${r.dir === 'up' ? '▲ nach oben' : r.dir === 'down' ? '▼ nach unten' : r.override ? 'manuell' : ''}</td><td>${r.override ? esc(r.override.reason || '') : ''}</td></tr>`).join('')}
+      ${rows.map(({ s, r }) => `<tr><td>${esc(s.name)}</td><td>${r.somi != null ? avgText(r.somi, 2, c) : '–'}</td><td>${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td><td>${gradeText(c, r.suggest)}</td><td><strong>${gradeText(c, r.final)}</strong></td><td>${r.dir === 'up' ? '▲ nach oben' : r.dir === 'down' ? '▼ nach unten' : r.override ? 'manuell' : ''}</td><td>${r.override ? esc(r.override.reason || '') : ''}</td></tr>`).join('')}
       </tbody></table>`);
   }
   function printWarned() {
@@ -4705,7 +4712,7 @@
   function exportZeugnis() {
     const c = ensureClass(); const t = termsFor(levelOf(c)).find(x => x.key === S.zTerm);
     const out = [['Kurs', 'Fach', 'Zeitraum', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'SoMi', 'Schriftlich Ø', 'Gesamt', 'Vorschlag', 'Zeugnis', 'Korrektur', 'Begründung']];
-    for (const { s, r } of zeugnisRows(c, t)) out.push([c.name, c.subject || '', t.label, s.name, r.mAvg != null ? fmtNum(r.mAvg) : '', r.vAvg != null ? fmtNum(r.vAvg) : '', r.somi != null ? fmtNum(r.somi) : '', r.schr != null ? fmtNum(r.schr) : '', r.total != null ? fmtNum(r.total) : '', gradeText(c, r.suggest), gradeText(c, r.final), r.dir === 'up' ? 'nach oben' : r.dir === 'down' ? 'nach unten' : r.override ? 'manuell' : '', r.override?.reason || '']);
+    for (const { s, r } of zeugnisRows(c, t)) out.push([c.name, c.subject || '', t.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.somi != null ? avgNum(r.somi, 2, c) : '', r.schr != null ? avgNum(r.schr, 2, c) : '', r.total != null ? avgNum(r.total, 2, c) : '', gradeText(c, r.suggest), gradeText(c, r.final), r.dir === 'up' ? 'nach oben' : r.dir === 'down' ? 'nach unten' : r.override ? 'manuell' : '', r.override?.reason || '']);
     downloadCSV(`Notenheft_${safeName(c.name)}_${safeName(c.subject || '')}_Zeugnis_${t.key}.csv`, out);
   }
 
@@ -4784,7 +4791,7 @@
       const avgs = overviewRows(c, hf, ht).map(r => r.st.avg).filter(x => x != null);
       return `<button type="button" class="course-card" ${ccStyle(c)} data-action="openCourse" data-cid="${c.id}">
         <div class="cc-head"><span class="cc-name">${esc(c.name)}</span><span class="cc-subj">${esc(c.subject || '')}${flagOf(c)}</span><span class="cc-level">${levelLabel(c)}</span></div>
-        <div class="cc-meta"><span>${weeklyHours(c)} Std./Woche</span><span>${plural(n, 'Kind', 'Kinder')}</span>${avgs.length ? `<span>Ø ${fmtNum(mean(avgs))}</span>` : ''}</div>
+        <div class="cc-meta"><span>${weeklyHours(c)} Std./Woche</span><span>${plural(n, 'Kind', 'Kinder')}</span>${avgs.length ? `<span>Ø ${avgText(mean(avgs), 2, c)}</span>` : ''}</div>
         <div class="cc-lines">
           ${nl ? `<span>${icon('clock')}Nächste Stunde ${nl.date === todayISO() ? 'heute' : fmtShort(nl.date)}${nl.cancelled ? ' · <b class="x">entfällt</b>' : ''}</span>` : ''}
           ${ex ? `<span class="e">${icon('exam')}${esc(shortKind(ex.kind))} ${relDays(examInfo(ex).days)} · noch ${examInfo(ex).lessons ?? 0} Std.</span>` : ''}
@@ -4818,7 +4825,7 @@
     const [hf, ht] = rangeFor('hj');
     const avgs = overviewRows(c, hf, ht).map(r => r.st.avg).filter(x => x != null);
     const k = [];
-    if (!c.noOral && avgs.length) k.push(`<div class="ch-k"><b>${fmtNum(mean(avgs), 1)}</b><span>Ø mündlich</span></div>`);
+    if (!c.noOral && avgs.length) k.push(`<div class="ch-k"><b>${avgText(mean(avgs), 1, c)}</b><span>Ø mündlich</span></div>`);
     const ws = weekKey(todayISO()), st = weekCourseStatus(ws).find(x => x.c.id === c.id);
     if (st) k.push(`<button type="button" class="ch-k" data-action="courseTab" data-tab="muendlich"><b class="${st.miss ? 'o' : ''}">${st.miss || icon('check')}</b><span>${st.miss ? 'fehlen' : 'fertig'} KW ${isoWeek(parseISO(ws))}</span></button>`);
     const ex = upcomingExams(c.id, 365)[0];
@@ -6020,8 +6027,8 @@
     const { weeks, cells } = matrixCells(entriesOf(cls.id, from, to));
     const out = [['Kurs', 'Fach', 'Name', 'Durchschnitt', 'Anzahl Noten', 'fehlte', 'ohne Note', ...weeks.map(w => `KW ${isoWeek(parseISO(w))} (${fmtISO(w, true)})`)]];
     for (const { s, st } of rows) {
-      out.push([cls.name, cls.subject || '', s.name, st.avg == null ? '' : fmtNum(st.avg), st.count, st.absent, st.nb,
-        ...weeks.map(w => { const c = weekCell(cells.get(s.id + '|' + w)); return c.avg != null ? fmtNum(c.avg) : c.txt === '–' ? 'ohne Note' : c.txt; })]);
+      out.push([cls.name, cls.subject || '', s.name, st.avg == null ? '' : avgNum(st.avg, 2, cls), st.count, st.absent, st.nb,
+        ...weeks.map(w => { const c = weekCell(cells.get(s.id + '|' + w)); return c.avg != null ? avgNum(c.avg, 2, cls) : c.txt === '–' ? 'ohne Note' : c.txt; })]);
     }
     downloadCSV(`Notenheft_${safeName(cls.name)}_${safeName(cls.subject || '')}_Uebersicht_${todayISO()}.csv`, out);
   }

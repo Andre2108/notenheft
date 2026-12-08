@@ -1,6 +1,10 @@
-# Notenheft 7.6.4 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.6.5 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.6.5 – Oberstufe: Durchschnitte in Punkten
+
+- **Oberstufe in Punkten statt Dezimalnoten:** Ø mündlich, SoMi, Schriftlich, SoMi-Quartale, Arbeiten/Klausuren, Kurskarten, Detailansicht, Druck und CSV zeigen in EF/Q1/Q2 Punkte mit einer Nachkommastelle (z. B. „10,7 P.“) statt Werten wie 2,3 oder 1,7. Jede Rasternote entspricht genau ihrer Punktzahl (2+ = 12 P., 2 = 11 P.). Sek I bleibt unverändert.
 
 ## Neu in Version 7.6.4 – Noten eintragen ohne Hochspringen, Karten für Arbeiten, „fehlte“ als Knopf
 
