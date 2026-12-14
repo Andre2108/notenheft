@@ -232,7 +232,7 @@
     lastActivity: now(), hiddenAt: null
   };
 
-  const MAPS = ['classes', 'students', 'entries', 'events', 'holidays', 'assessments', 'results', 'overrides', 'warnings', 'obs', 'reminders', 'todos', 'kmkeys', 'calendars', 'prefs', 'mehrarbeit', 'wiedervorlagen'];
+  const MAPS = ['classes', 'students', 'entries', 'events', 'holidays', 'assessments', 'results', 'overrides', 'warnings', 'obs', 'reminders', 'todos', 'kmkeys', 'calendars', 'prefs', 'mehrarbeit', 'wiedervorlagen', 'calrem'];
   const NT = { muendlich: 'erfassen', tests: 'leistungen', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
   const NT_REV = { erfassen: 'muendlich', leistungen: 'tests', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
   Object.defineProperty(S, 'notenTab', { configurable: true, enumerable: true, get() { return NT[S.courseTab] || 'erfassen'; }, set(v) { S.courseTab = NT_REV[v] || 'muendlich'; } });
@@ -3676,7 +3676,7 @@
       await GH.putText(S.device.gh, 'push/status.json', JSON.stringify(Object.assign(st, { stand: new Date().toISOString() })), 'Notenheft: Notenstand');
       S.device.pushLast = key;
     }
-    const er = JSON.stringify(todoReminders().concat(terminReminders(), wvReminders()).sort((a, b) => a.zeit.localeCompare(b.zeit)));
+    const er = JSON.stringify(todoReminders().concat(terminReminders(), calReminders(), wvReminders()).sort((a, b) => a.zeit.localeCompare(b.zeit)));
     if (force || S.device.pushTodo !== er) {
       await GH.putText(S.device.gh, 'push/erinnerungen.json', er, 'Notenheft: Erinnerungen');
       S.device.pushTodo = er;
@@ -4227,10 +4227,11 @@
   function calRow(t, iso, why = '') {
     const von = t.ganztags ? 'ganztägig' : `${t.start.slice(11, 16)}–${t.ende.slice(11, 16)} Uhr`;
     const tage = t.start.slice(0, 10) !== t.ende.slice(0, 10) ? ` · bis ${fmtISO(t.ende.slice(0, 10), true)}` : '';
-    return `<details class="cal-det ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}"><summary class="ev-row cal-row ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}">${picto('termin')}<span class="ev-date"><b>${WD[wdOf(iso)]}</b>${fmtISO(iso)}</span><span class="ev-main"><strong>${t.untis ? 'WebUntis: ' : ''}${esc(t.titel || 'Termin')}</strong><small>${calTime(t)}${t.ort ? ' · ' + esc(t.ort) : ''} · ${calArtLabel(t)}</small></span>${why ? `<span class="ev-right"><b>${relTag(iso)}</b><small>${esc(why)}</small></span>` : ''}</summary>
+    return `<details class="cal-det ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}"><summary class="ev-row cal-row ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}">${picto('termin')}<span class="ev-date"><b>${WD[wdOf(iso)]}</b>${fmtISO(iso)}</span><span class="ev-main"><strong>${t.untis ? 'WebUntis: ' : ''}${esc(t.titel || 'Termin')}${calRemOf(t.id) ? ` <span class="cal-bell" title="Erinnerung gesetzt">${icon('bell')}</span>` : ''}</strong><small>${calTime(t)}${t.ort ? ' · ' + esc(t.ort) : ''} · ${calArtLabel(t)}</small></span>${why ? `<span class="ev-right"><b>${relTag(iso)}</b><small>${esc(why)}</small></span>` : ''}</summary>
       <div class="cal-more"><p><b>${von}</b>${tage}</p>${t.ort ? `<p>Ort: ${esc(t.ort)}</p>` : ''}${t.info ? `<p class="cal-info">${esc(t.info)}</p>` : ''}
         <p class="muted small">${t.gemeinsam ? 'Gemeinsamer Kalender (Google)' : t.art === 'privat' ? 'Privater Kalender (Google)' : t.untis ? 'WebUntis' : 'Schulkalender (Outlook)'}</p>
         ${isIOS() ? `<a class="btn small" href="calshow:${Math.floor(new Date(t.ganztags ? t.start.slice(0, 10) + 'T08:00' : t.start).getTime() / 1000) - 978307200}">${icon('cal')} Im iOS-Kalender öffnen</a>` : ''}
+        ${t.calId ? `<button type="button" class="btn small" data-action="calRem" data-cal="${esc(t.calId)}" data-tid="${esc(t.id)}">${icon('bell')} ${calRemOf(t.id) ? 'Erinnerung: ' + esc(calRemOf(t.id).codes.map(c => remLabel(c, !t.ganztags)).join(', ')) : 'Erinnerung'}</button>` : ''}
         ${t.calId ? `<button type="button" class="btn small" data-action="wvCal" data-cal="${esc(t.calId)}" data-tid="${esc(t.id)}">${icon('bell')} ${S.data.wiedervorlagen['wv-c-' + t.id] && !S.data.wiedervorlagen['wv-c-' + t.id].deleted && !S.data.wiedervorlagen['wv-c-' + t.id].erledigt ? `Wiedervorlage am ${fmtISO(S.data.wiedervorlagen['wv-c-' + t.id].am)}` : 'Auf Wiedervorlage legen'}</button>` : ''}
         <button type="button" class="btn small ghost" data-action="calHide" data-t="${esc(t.titel || '')}">Solche Termine nie mehr anzeigen</button></div></details>`;
   }
@@ -5561,6 +5562,44 @@
     return out;
   }
 
+  /* ---------- Erinnerungen an Kalendertermine (Schulkalender, Privat, Gemeinsam) ----------
+     d.calrem['cr-' + Termin-ID] = { id, cal, tid, codes: ['m15', 'd1'] } – Zeitpunkt immer aus dem aktuellen Kalenderstand. */
+  const calRemOf = tid => { const x = S.data.calrem['cr-' + tid]; return x && !x.deleted && Array.isArray(x.codes) && x.codes.length ? x : null; };
+  const calTermin = (calId, tid) => { const c = S.data.calendars[calId]; return c && !c.deleted ? (c.termine || []).find(x => x.id === tid) || null : null; };
+  const calAsEvent = t => ({ date: t.start.slice(0, 10), time: t.ganztags ? '' : t.start.slice(11, 16) });
+  function calReminders() {
+    const t = todayISO(), out = [];
+    for (const x of live(S.data.calrem)) {
+      const k = calTermin(x.cal, x.tid);
+      if (!k || !Array.isArray(x.codes)) continue;
+      const e = calAsEvent(k);
+      if (e.date < addDaysISO(t, -1) || e.date > addDaysISO(t, 60)) continue;
+      for (const code of x.codes) {
+        const zeit = remAt(e, code);
+        if (!zeit) continue;
+        const n = diffDays(zeit.slice(0, 10), e.date);
+        const wann = n === 0 ? 'heute' : n === 1 ? 'morgen' : `am ${WD[wdOf(e.date)]}, ${fmtISO(e.date)}`;
+        out.push({ id: `${x.id}|${code}`, zeit, text: `${k.titel || 'Termin'} ${wann}${e.time ? ` um ${e.time} Uhr` : ''}` });
+      }
+    }
+    return out;
+  }
+  async function calRemDialog(calId, tid) {
+    const k = calTermin(calId, tid);
+    if (!k) return toast('Den Termin gibt es nicht mehr.', { error: true });
+    const timed = !k.ganztags, list = timed ? REM_TIMED : REM_DAY, cur = calRemOf(tid)?.codes || [];
+    const sel = (id, v) => `<select id="${id}">${list.map(([c, l]) => `<option value="${c}" ${c === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+    const res = await openModal({ title: 'Erinnerung',
+      body: `<p class="hint-box">${icon('cal')}<span><b>${esc(k.titel || 'Termin')}</b><br>${fmtLong(k.start.slice(0, 10))}${timed ? `, ${k.start.slice(11, 16)} Uhr` : ' · ganztägig'}</span></p>
+        <div class="two-col"><label class="field"><span>Erinnerung</span>${sel('c-r1', cur[0] || '')}</label><label class="field"><span>2. Erinnerung</span>${sel('c-r2', cur[1] || '')}</label></div>
+        <p class="muted small">Als Push-Nachricht, wenn Push-Erinnerungen unter Mehr eingeschaltet sind. Verschiebt sich der Termin im Kalender, wandert die Erinnerung mit.</p>`,
+      actions: [{ label: 'Abbrechen', value: null }, { label: 'Speichern', cls: 'primary', run: root => [...new Set([root.querySelector('#c-r1').value, root.querySelector('#c-r2').value].filter(Boolean))] }] });
+    if (!res) return;
+    const id = 'cr-' + tid;
+    commit(d => { d.calrem[id] = res.length ? { id, cal: calId, tid, codes: res, updatedAt: now() } : { id, deleted: true, updatedAt: now() }; });
+    toast(res.length ? `Erinnerung: ${res.map(c => remLabel(c, timed)).join(', ')}` : 'Erinnerung entfernt');
+  }
+
   /* ---------- Wiedervorlage: an etwas erinnern lassen und die Erinnerung bei Bedarf weiterschieben ----------
      d.wiedervorlagen[id] = { id, am (Tag der nächsten Erinnerung), erledigt, note, ev (eigener Termin) oder titel/datum/zeit }
      Erinnert wird in der App (Cockpit, Heute) und per Push um 7:15 Uhr am Tag „am“. */
@@ -6833,6 +6872,7 @@
     wvDone(d) { wvDone(d.id); },
     wvEdit(d) { const w = S.data.wiedervorlagen[d.id]; if (w && !w.deleted) wvDialog(w); },
     wvCal(d) { wvCal(d.cal, d.tid); },
+    calRem(d) { calRemDialog(d.cal, d.tid); },
     editEvent(d) { const e = S.data.events[d.eid]; if (e && !e.deleted) editEvent(e); },
     openNoten(d) { openNoten(d.cid, d.date); },
     notenTab(d) { S.notenTab = d.tab; S.detailStudent = null; S.assessId = null; render(); },
@@ -7329,5 +7369,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
+    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();

@@ -1890,3 +1890,4 @@ body.ksearching .main { padding-bottom: 70vh; }
 .remind.wv .remind-ic { color: #7c3aed; }
 .wv-quick .chip, #m-sc-quick .chip { cursor: pointer; font-weight: 600; padding: 5px 10px; }
 .aus-blk select[hidden], #m-aus-zeit[hidden] { display: none !important; }
+.cal-bell svg { width: 13px; height: 13px; vertical-align: -2px; opacity: .7; }
