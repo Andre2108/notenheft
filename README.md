@@ -1,6 +1,14 @@
-# Notenheft 7.6.6 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.7.0 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.7 – Gemeinsamer Kalender, Teilausfälle, Erinnerungen, Wiedervorlage
+
+- **Gemeinsamer Kalender:** Ein weiterer Google-Kalender (z. B. der Familienkalender) erscheint violett als „Gemeinsam“ – im Cockpit, unter Heute (bei „Privat“) und unter Termine mit eigenem Filter. Abgeholt wird er von der GitHub-Aufgabe „Kalender“ im Daten-Repo über das Secret `GEMEINSAMERKALENDER` (geheime iCal-Adresse) oder am PC über `notenheft_kalender.py einrichten`.
+- **Teilausfälle:** Beim Ausfall wählbar: ganzer Tag · einzelne Stunden (mit „nur 3. Std.“/„nur 4. Std.“ für Doppelstunden) · ab einer Uhrzeit · in einem Zeitfenster. Beim Termin je Kurs „nur 2. Std.“ usw. und „Stunden passend zur Uhrzeit des Termins markieren“.
+- **Erinnerungen an Termine und Prüfungen** wie am iPhone: bis zu zwei (zum Zeitpunkt, 5/10/15/30 Min., 1/2 Std., 1/2 Tage, 1 Woche vorher; ganztägig um 7:15 Uhr) – als Push-Nachricht.
+- **Wiedervorlage:** im Termin, bei jedem Kalendertermin („Auf Wiedervorlage legen“) oder unter Eintragen → Wiedervorlage. Erscheint am gewählten Tag im Cockpit und unter Heute (plus Push um 7:15 Uhr) mit „Morgen“, „In 3 Tagen“, „In 1 Woche“, „Anderes Datum …“ und „Erledigt“. Alle unter Plan → Termine → „Wiedervorlage“.
+- **Kurs → Noten:** „SoMi-Noten aufklappen“ zeigt jeden Test als eigene Spalte, „Schriftliche Leistungen aufklappen“ jede Klassenarbeit/Klausur.
 
 ## Neu in Version 7.6.6 – Klausurübersicht: Schnitt als Note
 

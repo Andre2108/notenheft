@@ -1349,6 +1349,9 @@ body.swiping main.main { box-shadow: -10px 0 30px rgba(16, 24, 40, .14); backgro
 .cal-li.privat .cal-dot { background: var(--ok); }
 .today-banner .tb-sub { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; }
 .cal-row.privat .ev-main strong { color: var(--ok); }
+/* gemeinsamer Kalender: violett */
+.cal-li.gemeinsam .cal-dot { background: #8b5cf6; }
+.cal-row.gemeinsam .ev-main strong { color: #7c3aed; }
 
 /* 6.0: Ferien-Streifen, Planer-Umschalter, Kalender-Details, Termin-Ausfall */
 .hol-strip { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; background: var(--accent-soft); color: var(--accent); border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; }
@@ -1836,6 +1839,7 @@ body.ksearching .main { padding-bottom: 70vh; }
 .ck-dot.schule { background: #fcd34d; }
 .ck-dot.privat { background: #f9a8d4; }
 .ck-dot.untis { background: #94a3b8; }
+.ck-dot.gemeinsam { background: #c4b5fd; }
 .ck-ax { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ck-ax b { font-size: 14px; font-weight: 600; }
 .ck-ax small { font-size: 12px; color: var(--muted); }
@@ -1865,3 +1869,24 @@ body.ksearching .main { padding-bottom: 70vh; }
 @media (hover: hover) { .nt-btn:hover { border-color: var(--muted); color: var(--text); } }
 .card-extra .btn.nt-card.on { background: var(--muted); color: #fff; }
 .slim-row .name { flex: 1 1 auto; min-width: 0; }
+
+/* 7.7: Notenübersicht – SoMi und schriftliche Leistungen aufklappen */
+.ov-togs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.ov-tog { border: 1px solid var(--line); background: var(--card, #fff); color: var(--ink, inherit); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ov-tog small { font-weight: 400; color: var(--muted); }
+.ov-tog.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ov-tog.on small { color: rgba(255, 255, 255, .85); }
+.ov th.ov-sub { font-weight: 600; font-size: 12px; line-height: 1.2; white-space: nowrap; }
+.ov th.ov-sub small { display: block; font-weight: 400; color: var(--muted); }
+.ov td.ov-sub { font-size: 14px; }
+.ov .ov-grp { border-left: 2px solid var(--line); background: rgba(0, 0, 0, .025); font-weight: 700; }
+.ov-wide td:first-child { position: sticky; left: 0; background: var(--card, #fff); z-index: 1; }
+/* 7.7: Teilausfall, Erinnerungen, Wiedervorlage */
+.aus-blk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.aus-blk select { width: auto; max-width: 100%; padding: 4px 8px; font-size: 14px; }
+#m-scope-f > .seg { margin: 4px 0 8px; }
+#m-sc-quick:empty { display: none; }
+.wv-quick, #m-sc-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.remind.wv .remind-ic { color: #7c3aed; }
+.wv-quick .chip, #m-sc-quick .chip { cursor: pointer; font-weight: 600; padding: 5px 10px; }
+.aus-blk select[hidden], #m-aus-zeit[hidden] { display: none !important; }

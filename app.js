@@ -1,7 +1,7 @@
 /*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.6.6';
+  const APP_VERSION = '7.7.0';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -232,7 +232,7 @@
     lastActivity: now(), hiddenAt: null
   };
 
-  const MAPS = ['classes', 'students', 'entries', 'events', 'holidays', 'assessments', 'results', 'overrides', 'warnings', 'obs', 'reminders', 'todos', 'kmkeys', 'calendars', 'prefs', 'mehrarbeit'];
+  const MAPS = ['classes', 'students', 'entries', 'events', 'holidays', 'assessments', 'results', 'overrides', 'warnings', 'obs', 'reminders', 'todos', 'kmkeys', 'calendars', 'prefs', 'mehrarbeit', 'wiedervorlagen'];
   const NT = { muendlich: 'erfassen', tests: 'leistungen', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
   const NT_REV = { erfassen: 'muendlich', leistungen: 'tests', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
   Object.defineProperty(S, 'notenTab', { configurable: true, enumerable: true, get() { return NT[S.courseTab] || 'erfassen'; }, set(v) { S.courseTab = NT_REV[v] || 'muendlich'; } });
@@ -1905,7 +1905,7 @@
     return `<button type="button" class="ev-row ${e.date < t ? 'past' : ''}" data-action="editEvent" data-eid="${e.id}">
       ${picto(e.type)}
       <span class="ev-date"><b>${WD[wdOf(e.date)]}</b>${fmtISO(e.date)}</span>
-      <span class="ev-main"><strong>${esc(evTitle(e))}</strong>${clsChip(c)}${e.type === 'tausch' ? `<small>${swapText(e)}${e.note ? ' · ' + esc(e.note) : ''}</small>` : e.note || e.from != null || zeit ? `<small>${[zeit, e.from != null ? pLabel(e.from, e.to ?? e.from) : '', esc(e.note || '')].filter(Boolean).join(' · ')}</small>` : ''}</span>
+      <span class="ev-main"><strong>${esc(evTitle(e))}</strong>${clsChip(c)}${e.type === 'tausch' ? `<small>${swapText(e)}${e.note ? ' · ' + esc(e.note) : ''}</small>` : e.note || e.from != null || zeit ? `<small>${[zeit, ausRangeText(e), esc(e.note || '')].filter(Boolean).join(' · ')}</small>` : ''}</span>
       ${right}</button>`;
   }
   const fremdSub = x => `${pLabel(x.from, x.to)}${x.ort ? ' · ' + esc(x.ort) : ''}${x.ma?.fuer ? ' · für ' + esc(x.ma.fuer) : ''}${x.ber ? ' · in der Bereitschaft' : ''}`;
@@ -2255,7 +2255,7 @@
     }
     for (const k of calItemsOn(t)) {
       const art = k.untis ? 'untis' : k.art;
-      row(k.ganztags ? '' : calTime(k), calTime(k), art, esc(k.titel || 'Termin'), [art === 'privat' ? 'Privat' : art === 'untis' ? 'WebUntis' : 'Schulkalender', k.ort ? esc(k.ort) : ''].filter(Boolean).join(' · '));
+      row(k.ganztags ? '' : calTime(k), calTime(k), k.gemeinsam ? 'privat gemeinsam' : art, esc(k.titel || 'Termin'), [calArtLabel(k), k.ort ? esc(k.ort) : ''].filter(Boolean).join(' · '));
     }
     if (!items.length) return '';
     items.sort((a, b) => a.k.localeCompare(b.k));
@@ -2311,7 +2311,7 @@
       <button type="button" class="icon-btn" data-action="ckNext" aria-label="Nächster Tag" title="Nächster Tag">${icon('right')}</button></div>`;
     let html = `<div class="start-head ck-head">${nav}<div class="ck-pills">${pills.join('')}</div>${cs.length && !free ? cockpitStrip(t) : ''}${cockpitAgenda(t)}</div>`;
     if (!cs.length) return html + noCourses();
-    const ga = cockpitOffen(heute) + cockpitDemnaechst(t);
+    const ga = wvCards() + cockpitOffen(heute) + cockpitDemnaechst(t);
     html += `<div class="ck-cols"><div class="ck-ga">${ga || `<p class="empty-line">${icon('check')} Nichts zu erledigen, in den 7 Tagen ${isToday ? '' : `ab ${fmtISO(t)} `}steht nichts an.</p>`}</div><div class="ck-gb">${cockpitWeek(t)}</div></div>`;
     return html;
   }
@@ -2324,7 +2324,7 @@
     if (cs.some(c => studentsOf(c.id).length)) noten.push(['startNoten', '', 'edit', 'Mündliche Noten', 'Wochennote oder Einzelnoten je Kind']);
     if (cs.some(c => c.vocab)) noten.push(['startVocab', '', 'exam', 'Vokabeltest', 'Punkte → Note'], ['startGram', '', 'exam', 'Test – irregular verbs', 'Lücken → Note']);
     if (kmKey()) noten.push(['kmPaste', '', 'copy', 'Klausurnoten einfügen', 'aus der Korrektur-App']);
-    const orga = [['newTodo', '', 'todo', 'To-do', 'mit Datum, Uhrzeit, Erinnerung'], ['maNew', '', 'clock', 'Vertretung nachtragen', 'für die Mehrarbeit']];
+    const orga = [['newTodo', '', 'todo', 'To-do', 'mit Datum, Uhrzeit, Erinnerung'], ['newWv', '', 'bell', 'Wiedervorlage', 'erinnern lassen, dann weiterschieben'], ['maNew', '', 'clock', 'Vertretung nachtragen', 'für die Mehrarbeit']];
     const tile = ([a, type, ic, title, sub]) => `<button type="button" class="start-tile c-neu" data-action="${a}" ${type ? `data-type="${type}"` : ''}>${icon(ic)}<b>${title}</b><small>${sub}</small></button>`;
     const grp = (h, ic, cls, items) => items.length ? `<section class="neu-sec ${cls}"><h2><span class="neu-ic">${icon(ic)}</span>${h}</h2><div class="start-grid neu-grid">${items.map(tile).join('')}</div></section>` : '';
     return pageHead('Eintragen', 'Was möchtest du neu eintragen?') + grp('Noten', 'edit', 'n-noten', noten) + grp('Termine &amp; Unterricht', 'cal', 'n-plan', plan) + grp('Organisation', 'todo', 'n-orga', orga);
@@ -2514,7 +2514,7 @@
     const evs = eventsOn(d).filter(e => e.type !== 'tausch').sort((a, b) => a.type.localeCompare(b.type));
     const soon = soonItems(d, 3);
     const tds = todosHeute(d);
-    const reminders = isToday ? reminderBanner() + warnCard() : '';
+    const reminders = isToday ? wvCards() + reminderBanner() + warnCard() : '';
     let html = '';
     if (!opts.ohneTermine) html += heuteTermine(d) + heuteWoche(d);
     // 1. Anstehender Unterricht
@@ -2707,27 +2707,30 @@
   }
 
   /* ---------- Termine & Ausfälle ---------- */
-  const TFILTERS = [['alle', 'Alle', 'termin'], ['pruefung', 'Prüfungen', 'pruefung'], ['ausfall', 'Ausfälle', 'ausfall'], ['tausch', 'Tausch', 'tausch'], ['termin', 'Termine', 'termin'], ['frei', 'Ferien & Feiertage', 'ferien'], ['kal-schule', 'Schulkalender', 'termin'], ['kal-privat', 'Privat', 'termin']];
+  const TFILTERS = [['alle', 'Alle', 'termin'], ['pruefung', 'Prüfungen', 'pruefung'], ['ausfall', 'Ausfälle', 'ausfall'], ['tausch', 'Tausch', 'tausch'], ['termin', 'Termine', 'termin'], ['frei', 'Ferien & Feiertage', 'ferien'], ['kal-schule', 'Schulkalender', 'termin'], ['kal-privat', 'Privat', 'termin'], ['kal-gemeinsam', 'Gemeinsam', 'termin'], ['wv', 'Wiedervorlage', 'termin']];
   function viewTermine() {
     const t = todayISO(), tc = termCfg();
     const f = S.tFilter || 'alle';
     let html = pageHead('Termine', 'Prüfungen, Ausfälle, Termine, Ferien', `<button type="button" class="btn primary small" data-action="newEvent">${icon('plus')} Neu</button>`);
     const hasSwap = live(S.data.events).some(e => e.type === 'tausch') || classesSorted().length > 1;
-    html += `<div class="chipbar">${TFILTERS.filter(x => x[0] !== 'tausch' || hasSwap).map(([k, l, p]) => `<button type="button" class="fchip ${f === k ? 'on' : ''}" data-action="tFilter" data-f="${k}">${k === 'alle' ? '' : picto(p, 'xs')}${l}</button>`).join('')}
+    html += `<div class="chipbar">${TFILTERS.filter(x => (x[0] !== 'tausch' || hasSwap) && (x[0] !== 'kal-gemeinsam' || live(S.data.calendars).some(c => c.art === 'gemeinsam'))).map(([k, l, p]) => `<button type="button" class="fchip ${f === k ? 'on' : ''}" data-action="tFilter" data-f="${k}">${k === 'alle' ? '' : picto(p, 'xs')}${l}</button>`).join('')}
       <label class="fchip toggle"><input type="checkbox" data-change="tPast" ${S.tPast ? 'checked' : ''}> vergangene</label></div>`;
     const from = S.tPast ? tc.start : t;
     let items = [];
-    if (f === 'kal-schule' || f === 'kal-privat') {
-      const art = f === 'kal-privat' ? 'privat' : 'schule';
-      for (let d = from; d <= addDaysISO(t, 120); d = addDaysISO(d, 1)) for (const x of calItemsOn(d, { alle: !!S.tPast })) if (x.art === art && x.start.slice(0, 10) === d) items.push({ date: d, html: calRow(x, d) });
+    if (f === 'kal-schule' || f === 'kal-privat' || f === 'kal-gemeinsam') {
+      const art = f === 'kal-schule' ? 'schule' : 'privat', gem = f === 'kal-gemeinsam';
+      for (let d = from; d <= addDaysISO(t, 120); d = addDaysISO(d, 1)) for (const x of calItemsOn(d, { alle: !!S.tPast })) if (x.art === art && (art === 'schule' || !!x.gemeinsam === gem) && x.start.slice(0, 10) === d) items.push({ date: d, html: calRow(x, d) });
       if (!live(S.data.calendars).length) html += '<p class="muted small pad">Noch keine Kalender – sie kommen automatisch vom PC (Klausurmanager).</p>';
+    } else if (f === 'wv') {
+      items = wvAll().filter(w => S.tPast || !w.erledigt).sort((a, b) => (a.am || '').localeCompare(b.am || '')).map(w => ({ date: w.am, html: wvRow(w) }));
+      if (!items.length) html += `<p class="muted small pad">Nichts auf Wiedervorlage. Anlegen über Eintragen → Wiedervorlage, im Termin oder bei einem Kalendertermin.</p>`;
     } else if (f !== 'frei') items = live(S.data.events).filter(e => (f === 'alle' || e.type === f) && e.date >= from).map(e => ({ date: e.date, html: eventRow(e, { showCountdown: true }) }));
     if (f === 'alle' || f === 'frei') {
       for (const h of live(S.data.holidays)) if (h.to >= from) items.push({ date: h.from, html: `<div class="ev-row static">${picto('ferien')}<span class="ev-date"><b>${WD[wdOf(h.from)]}</b>${fmtISO(h.from)}</span><span class="ev-main"><strong>${esc(h.name)}</strong><small>${fmtISO(h.from, true)}${h.to !== h.from ? ' – ' + fmtISO(h.to, true) : ''} · ${plural(diffDays(h.from, h.to) + 1, 'Tag', 'Tage')}</small></span></div>` });
       for (const y of [tc.sy, tc.sy + 1]) for (const [iso, name] of feiertage(y)) if (iso >= from && iso <= tc.end && iso >= tc.start) items.push({ date: iso, html: `<div class="ev-row static">${picto('feiertag')}<span class="ev-date"><b>${WD[wdOf(iso)]}</b>${fmtISO(iso)}</span><span class="ev-main"><strong>${esc(name)}</strong><small>gesetzlicher Feiertag NRW${wdOf(iso) >= 5 ? ' (Wochenende)' : ''}</small></span></div>` });
     }
     items.sort((a, b) => a.date.localeCompare(b.date));
-    if (!items.length) html += emptyState('Nichts eingetragen', 'Importiere die Ganzjahresplanung oder trage Termine von Hand ein.', '', 'cal');
+    if (!items.length) html += f === 'wv' ? '' : emptyState('Nichts eingetragen', 'Importiere die Ganzjahresplanung oder trage Termine von Hand ein.', '', 'cal');
     else {
       const byMonth = groupBy(items, x => x.date.slice(0, 7));
       html += [...byMonth.entries()].map(([m, xs]) => { const d = parseISO(m + '-01'); return `<section class="month"><h3 class="month-h">${MONTHS[d.getMonth()]} ${d.getFullYear()}</h3><div class="ev-list">${xs.map(x => x.html).join('')}</div></section>`; }).join('');
@@ -3145,25 +3148,40 @@
       <p class="muted small range-info">${rangeLabel()} · ${S.data.settings.weighting === 'woche' ? 'jede Woche zählt gleich' : 'jede Note zählt gleich'}</p>`;
     if (!rows.length) return head + emptyState('Keine Kinder in diesem Kurs', '', `<button type="button" class="btn primary" data-action="openCourse" data-cid="${cls.id}" data-tab="schueler">Kinder hinzufügen</button>`, 'users');
     for (const r of rows) r.cr = calcRaw(r.s, cls, from || '0000-01-01', to || '9999-12-31');
-    const body = S.ovTab === 'matrix' ? matrixTable(rows, ents) : overviewTable(rows);
+    const body = S.ovTab === 'matrix' ? matrixTable(rows, ents) : overviewTable(rows, cls, from, to);
     return head + body + `<div class="export">
         <button type="button" class="btn" data-action="exportOverview">${icon('download')} Übersicht als CSV</button>
         <button type="button" class="btn" data-action="exportEntries">${icon('download')} Einzeleinträge als CSV</button>
       </div>`;
   }
-  function overviewTable(rows) {
-    const th = (k, l, cls = '') => `<th class="${cls}"><button type="button" data-action="ovSort" data-k="${k}" class="${S.ovSort === k ? 'on' : ''}">${l}${S.ovSort === k ? ' ▾' : ''}</button></th>`;
+  // Tabelle der Noten: SoMi und schriftliche Leistungen lassen sich aufklappen – dann je Test/Arbeit eine eigene Spalte
+  function overviewTable(rows, cls = curCls(), from = null, to = null) {
+    const th = (k, l, c = '') => `<th class="${c}"><button type="button" data-action="ovSort" data-k="${k}" class="${S.ovSort === k ? 'on' : ''}">${l}${S.ovSort === k ? ' ▾' : ''}</button></th>`;
     const avgs = rows.map(r => r.st.avg).filter(x => x != null);
-    const total = sum(rows.map(r => r.st.count));
-    return `<div class="table-wrap"><table class="ov">
-      <thead><tr>${th('name', 'Name')}${th('avg', 'mündl. Ø', 'num')}<th class="num" title="SoMi = mündlich + Vokabeltests">SoMi</th><th class="num" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
-      <tbody>${rows.map(({ s, st }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
+    const all = cls ? assessmentsOf(cls.id, null, from, to) : [];
+    const tests = all.filter(a => a.type === 'vokabel'), arbeiten = all.filter(a => a.type !== 'vokabel');
+    const openS = !!S.ovOpenSomi, openW = !!S.ovOpenSchr;
+    const tog = (k, on, l, n) => `<button type="button" class="ov-tog ${on ? 'on' : ''}" data-action="ovOpen" data-k="${k}" aria-expanded="${on}">${on ? '▾' : '▸'} ${l}${n ? ` <small>${n}</small>` : ''}</button>`;
+    const short = a => esc(String(a.title || '').replace(/^Vokabeltest\s*/i, 'VT ').replace(/^Klassenarbeit\s*/i, 'KA ').replace(/^Klausur\s*/i, 'Kl. ').replace(/^Test – irregular verbs\s*/i, 'Irr. '));
+    const aTh = a => `<th class="num ov-sub" title="${esc(a.title)} · ${fmtISO(a.date, true)}"><span>${short(a)}</span><small>${fmtISO(a.date)}</small></th>`;
+    const aTd = (a, s) => { const r = resultOf(a.id, s.id); return `<td class="num ov-sub">${!r ? '<span class="muted">–</span>' : r.value == null ? '<span class="muted" title="fehlte">f</span>' : `<span class="avg ${valCls(r.value)}">${esc(r.label || avgText(r.value, 1))}</span>`}</td>`; };
+    const aAvg = a => { const v = rows.map(({ s }) => resultOf(a.id, s.id)?.value).filter(x => x != null); return `<td class="num ov-sub">${v.length ? avgText(mean(v), 1) : ''}</td>`; };
+    const colAvg = k => { const v = rows.map(r => r.cr?.[k]).filter(x => x != null); return avgText(v.length ? mean(v) : null); };
+    const sCols = openS ? tests : [], wCols = openW ? arbeiten : [];
+    return `<div class="ov-togs">${tog('somi', openS, openS ? 'SoMi-Noten zuklappen' : 'SoMi-Noten aufklappen', tests.length ? plural(tests.length, 'Test', 'Tests') : '')}${tog('schr', openW, openW ? 'Schriftliche Leistungen zuklappen' : 'Schriftliche Leistungen aufklappen', arbeiten.length ? plural(arbeiten.length, 'Arbeit', 'Arbeiten') : '')}</div>
+      ${openS && !tests.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Tests – die SoMi besteht hier nur aus den mündlichen Noten (Einzelnoten unter „Wochen“).</p>' : ''}
+      ${openW && !arbeiten.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Klassenarbeiten/Klausuren.</p>' : ''}
+      <div class="table-wrap"><table class="ov ${sCols.length || wCols.length ? 'ov-wide' : ''}">
+      <thead><tr>${th('name', 'Name')}${th('avg', 'mündl. Ø', 'num')}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Vokabeltests">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
+      <tbody>${rows.map(({ s, st, cr }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
         <td>${esc(s.name)}</td>
         <td class="num"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
-        <td class="num">${rows.find(x => x.s === s)?.cr?.somi != null ? avgText(rows.find(x => x.s === s).cr.somi) : '–'}</td>
-        <td class="num">${rows.find(x => x.s === s)?.cr?.schr != null ? avgText(rows.find(x => x.s === s).cr.schr) : '–'}</td>
+        ${sCols.map(a => aTd(a, s)).join('')}
+        <td class="num ${openS ? 'ov-grp' : ''}">${cr?.somi != null ? avgText(cr.somi) : '–'}</td>
+        ${wCols.map(a => aTd(a, s)).join('')}
+        <td class="num ${openW ? 'ov-grp' : ''}">${cr?.schr != null ? avgText(cr.schr) : '–'}</td>
         <td class="num">${trendHtml(st.trend)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Kursschnitt</td><td class="num">${avgText(avgs.length ? mean(avgs) : null)}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.somi).filter(x => x != null); return avgText(v.length ? mean(v) : null); })()}</td><td class="num">${(() => { const v = rows.map(r => r.cr?.schr).filter(x => x != null); return avgText(v.length ? mean(v) : null); })()}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Kursschnitt</td><td class="num">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
     </table></div>`;
   }
   function matrixCells(ents) {
@@ -3658,7 +3676,7 @@
       await GH.putText(S.device.gh, 'push/status.json', JSON.stringify(Object.assign(st, { stand: new Date().toISOString() })), 'Notenheft: Notenstand');
       S.device.pushLast = key;
     }
-    const er = JSON.stringify(todoReminders());
+    const er = JSON.stringify(todoReminders().concat(terminReminders(), wvReminders()).sort((a, b) => a.zeit.localeCompare(b.zeit)));
     if (force || S.device.pushTodo !== er) {
       await GH.putText(S.device.gh, 'push/erinnerungen.json', er, 'Notenheft: Erinnerungen');
       S.device.pushTodo = er;
@@ -3689,7 +3707,7 @@
       S.device.pushSub = true;
       commit(d => { d.prefs.push = { id: 'push', on: true, updatedAt: now() }; });
       await pushStatusWrite(true);
-      toast('Erinnerung eingeschaltet – freitags gegen 15 Uhr, wenn Noten fehlen.', { ms: 5000 });
+      toast('Push-Erinnerungen auf diesem Gerät eingeschaltet.', { ms: 5000 });
     } catch (e) { toast('Push einrichten hat nicht geklappt: ' + e.message, { error: true, ms: 7000 }); }
   }
   async function pushDisable() {
@@ -4066,7 +4084,7 @@
     kmPlanAsk(p);
   }
   function kmCalCheck(p) {
-    if (!p || p.format !== 'km-kalender' || !/^[a-z0-9_-]{1,30}$/.test(p.quelle || '') || !['schule', 'privat', 'untis'].includes(p.art) || !Array.isArray(p.termine))
+    if (!p || p.format !== 'km-kalender' || !/^[a-z0-9_-]{1,30}$/.test(p.quelle || '') || !['schule', 'privat', 'gemeinsam', 'untis'].includes(p.art) || !Array.isArray(p.termine))
       throw new Error('Die Kalenderdatei ist unvollständig.');
     return {
       kalender: true, quelle: p.quelle, name: String(p.name || p.quelle).slice(0, 40), art: p.art, stand: Number(p.stand) || now(),
@@ -4198,19 +4216,22 @@
         if (u.handled.has(t.id) || freeReason(t.start.slice(0, 10)) && !t.aenderung) continue;
       }
       if (calHidden(t)) continue;
-      out.push(Object.assign({}, t, { art: c.art === 'privat' ? 'privat' : 'schule', untis: c.art === 'untis' }, c.art === 'untis' && !t.titel ? { titel: 'Aufsicht' } : {}));
+      out.push(Object.assign({}, t, { art: c.art === 'privat' || c.art === 'gemeinsam' ? 'privat' : 'schule', untis: c.art === 'untis', gemeinsam: c.art === 'gemeinsam', calId: c.id }, c.art === 'untis' && !t.titel ? { titel: 'Aufsicht' } : {}));
     }
     return out.sort((a, b) => (a.ganztags ? '0' : '1' + a.start).localeCompare(b.ganztags ? '0' : '1' + b.start));
   }
   const relTag = iso => { const n = diffDays(todayISO(), iso); return n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} T.`; };
-  const calLi = t => `<li class="cal-li ${t.art}"><i class="cal-dot"></i><span><b>${calTime(t)}</b> ${t.untis ? 'Untis: ' : ''}${esc(t.titel || 'Termin')}${t.ort ? ` <small class="muted">· ${esc(t.ort)}</small>` : ''}</span></li>`;
+  // Privat = eigener Google-Kalender, Gemeinsam = gemeinsamer Familienkalender (beide unter „Privat“ einsortiert)
+  const calArtLabel = t => t.gemeinsam ? 'Gemeinsam' : t.art === 'privat' ? 'Privat' : t.untis ? 'WebUntis' : 'Schulkalender';
+  const calLi = t => `<li class="cal-li ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}"><i class="cal-dot"></i><span><b>${calTime(t)}</b> ${t.untis ? 'Untis: ' : ''}${esc(t.titel || 'Termin')}${t.ort ? ` <small class="muted">· ${esc(t.ort)}</small>` : ''}</span></li>`;
   function calRow(t, iso, why = '') {
     const von = t.ganztags ? 'ganztägig' : `${t.start.slice(11, 16)}–${t.ende.slice(11, 16)} Uhr`;
     const tage = t.start.slice(0, 10) !== t.ende.slice(0, 10) ? ` · bis ${fmtISO(t.ende.slice(0, 10), true)}` : '';
-    return `<details class="cal-det ${t.art}"><summary class="ev-row cal-row ${t.art}">${picto('termin')}<span class="ev-date"><b>${WD[wdOf(iso)]}</b>${fmtISO(iso)}</span><span class="ev-main"><strong>${t.untis ? 'WebUntis: ' : ''}${esc(t.titel || 'Termin')}</strong><small>${calTime(t)}${t.ort ? ' · ' + esc(t.ort) : ''} · ${t.art === 'privat' ? 'Privat' : 'Schulkalender'}</small></span>${why ? `<span class="ev-right"><b>${relTag(iso)}</b><small>${esc(why)}</small></span>` : ''}</summary>
+    return `<details class="cal-det ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}"><summary class="ev-row cal-row ${t.art}${t.gemeinsam ? ' gemeinsam' : ''}">${picto('termin')}<span class="ev-date"><b>${WD[wdOf(iso)]}</b>${fmtISO(iso)}</span><span class="ev-main"><strong>${t.untis ? 'WebUntis: ' : ''}${esc(t.titel || 'Termin')}</strong><small>${calTime(t)}${t.ort ? ' · ' + esc(t.ort) : ''} · ${calArtLabel(t)}</small></span>${why ? `<span class="ev-right"><b>${relTag(iso)}</b><small>${esc(why)}</small></span>` : ''}</summary>
       <div class="cal-more"><p><b>${von}</b>${tage}</p>${t.ort ? `<p>Ort: ${esc(t.ort)}</p>` : ''}${t.info ? `<p class="cal-info">${esc(t.info)}</p>` : ''}
-        <p class="muted small">${t.art === 'privat' ? 'Privater Kalender (Google)' : t.untis ? 'WebUntis' : 'Schulkalender (Outlook)'}</p>
+        <p class="muted small">${t.gemeinsam ? 'Gemeinsamer Kalender (Google)' : t.art === 'privat' ? 'Privater Kalender (Google)' : t.untis ? 'WebUntis' : 'Schulkalender (Outlook)'}</p>
         ${isIOS() ? `<a class="btn small" href="calshow:${Math.floor(new Date(t.ganztags ? t.start.slice(0, 10) + 'T08:00' : t.start).getTime() / 1000) - 978307200}">${icon('cal')} Im iOS-Kalender öffnen</a>` : ''}
+        ${t.calId ? `<button type="button" class="btn small" data-action="wvCal" data-cal="${esc(t.calId)}" data-tid="${esc(t.id)}">${icon('bell')} ${S.data.wiedervorlagen['wv-c-' + t.id] && !S.data.wiedervorlagen['wv-c-' + t.id].deleted && !S.data.wiedervorlagen['wv-c-' + t.id].erledigt ? `Wiedervorlage am ${fmtISO(S.data.wiedervorlagen['wv-c-' + t.id].am)}` : 'Auf Wiedervorlage legen'}</button>` : ''}
         <button type="button" class="btn small ghost" data-action="calHide" data-t="${esc(t.titel || '')}">Solche Termine nie mehr anzeigen</button></div></details>`;
   }
   async function ewhCatalogRefresh() { // Katalog der Korrektur-App (öffentliches Repo ewh): welche Klausuren sind fertig korrigiert?
@@ -5318,8 +5339,8 @@
       </section>
 
       <section class="panel">
-        <h2>${icon('bell')} Erinnerung am Freitag</h2>
-        <p class="muted small">Freitags gegen 15 Uhr kommt eine Push-Nachricht aufs Gerät, wenn für die Woche noch mündliche Noten fehlen (nicht in Ferienwochen). Online liegt dafür nur die Anzahl fehlender Noten – keine Namen, keine Kurse.</p>
+        <h2>${icon('bell')} Push-Erinnerungen</h2>
+        <p class="muted small">Push-Nachrichten aufs Gerät: freitags gegen 15 Uhr, wenn für die Woche noch mündliche Noten fehlen (nicht in Ferienwochen) – dafür liegt online nur die Anzahl, keine Namen, keine Kurse. Außerdem To-dos mit Uhrzeit, Termine und Prüfungen mit „Erinnerung“ und Wiedervorlagen (7:15 Uhr). Für diese liegen Titel und Zeitpunkt im privaten Daten-Repo, also bitte keine Schülernamen in Termintitel schreiben. Nachrichten können bis zu 30 Minuten später eintreffen, nachts (22–6 Uhr) kommen keine.</p>
         ${S.device.pushSub ? '<p class="ok-t small">Auf diesem Gerät eingeschaltet.</p>' : pushOn() ? '<p class="muted small">Auf einem anderen Gerät eingeschaltet.</p>' : ''}
         <div class="btnrow">
           ${S.device.pushSub ? `<button type="button" class="btn" data-action="pushTest">${icon('bell')} Testnachricht</button><button type="button" class="btn ghost" data-action="pushOff">Auf diesem Gerät ausschalten</button>`
@@ -5452,13 +5473,15 @@
     const c = ev.classId ? S.data.classes[ev.classId] : null, t = todayISO();
     const title = `${evTitle(ev)}${ev.type === 'pruefung' && c?.subject ? ' ' + c.subject : ''}`;
     const rows = [];
-    if (!c && ev.type === 'ausfall') rows.push(['Kurs', 'ganzer Tag – alle Kurse']);
+    if (!c && ev.type === 'ausfall') rows.push(['Kurs', ev.from != null ? 'alle Kurse' : 'ganzer Tag – alle Kurse']);
     if (ev.time) rows.push(['Uhrzeit', `${esc(ev.time)}${ev.timeEnd ? '–' + esc(ev.timeEnd) : ''} Uhr`]);
-    if (ev.from != null) rows.push(['Stunden', pLabel(ev.from, ev.to ?? ev.from)]);
+    if (ev.from != null) rows.push(['Stunden', ausRangeText(ev)]);
+    if (Array.isArray(ev.erinnerung) && ev.erinnerung.length) rows.push(['Erinnerung', ev.erinnerung.map(x => remLabel(x, !!ev.time)).join(', ')]);
+    { const w = S.data.wiedervorlagen['wv-' + ev.id]; if (w && !w.deleted && !w.erledigt) rows.push(['Wiedervorlage', fmtLong(w.am)]); }
     if (ev.type === 'pruefung' && ev.date >= t && ev.classId) { const inf = examInfo(ev); if (inf.lessons != null) rows.push(['bis dahin', plural(inf.lessons, 'Unterrichtsstunde', 'Unterrichtsstunden')]); }
     if (ev.type === 'ausfall' && (ev.grund || ausOffen(ev))) rows.push(['Mehrarbeit', ev.grund === 'ersatzlos' ? 'ersatzlos – steht im Antrag, wird abgezogen' : ev.grund === 'krank' ? 'krank – zählt als Iststunde' : ev.grund === 'dienstlich' ? 'dienstlich – zählt als Iststunde' : 'noch offen (Plan → Mehrarbeit)']);
     const linked = live(S.data.events).filter(x => x.type === 'ausfall' && x.terminId === ev.id);
-    if (linked.length) rows.push(['fällt aus', linked.map(x => esc(clsLabel(S.data.classes[x.classId]))).join(', ')]);
+    if (linked.length) rows.push(['fällt aus', linked.map(x => esc(clsLabel(S.data.classes[x.classId])) + (x.from != null ? ` (${pLabel(x.from, x.to ?? x.from)})` : '')).join(', ')]);
     if (ev.note) rows.push([ev.type === 'ausfall' ? 'Grund' : ev.type === 'pruefung' ? 'Themen' : 'Notiz', esc(ev.note).replace(/\n/g, '<br>')]);
     const a = ev.type === 'pruefung' ? examAssessment(ev) : null;
     const r = await openModal({ title,
@@ -5495,6 +5518,164 @@
       else if (!done && td.done && td.autoDone) commit(d => { d.todos[id] = Object.assign({}, td, { done: false, autoDone: false, doneAt: null, updatedAt: now() }); });
     }
   }
+  /* ---------- Ausfall: ganzer Tag, einzelne Stunden, ab einer Uhrzeit oder in einem Zeitfenster ---------- */
+  function periodsInTime(iso, t1, t2) { // alle Rasterstunden, die das Zeitfenster berühren (auch angeschnittene)
+    const hit = [];
+    periods(iso).forEach((p, i) => { if (p.start && overlapMin(t1, t2, p.start, p.end || p.start) > 0) hit.push(i + 1); });
+    return hit.length ? [hit[0], hit[hit.length - 1]] : null;
+  }
+  const ausScopeText = e => e.scope === 'ab' && e.ab ? `ab ${e.ab} Uhr` : e.scope === 'fenster' && e.fv ? `${e.fv}–${e.fb} Uhr` : '';
+  const ausRangeText = e => e.from == null ? '' : [ausScopeText(e), pLabel(e.from, e.to ?? e.from)].filter(Boolean).join(' · ');
+
+  /* ---------- Erinnerungen an eigene Termine und Prüfungen (wie am iPhone: zwei Erinnerungen wählbar) ----------
+     Code „m15“ = 15 Minuten vorher, „d1“ = einen Tag vorher (gleiche Uhrzeit, bei ganztägigen 7:15 Uhr). */
+  const REM_MORGENS = '07:15';
+  const REM_TIMED = [['', 'Keine'], ['m0', 'Zum Zeitpunkt des Termins'], ['m5', '5 Minuten vorher'], ['m10', '10 Minuten vorher'], ['m15', '15 Minuten vorher'], ['m30', '30 Minuten vorher'],
+    ['m60', '1 Stunde vorher'], ['m120', '2 Stunden vorher'], ['d1', '1 Tag vorher'], ['d2', '2 Tage vorher'], ['d7', '1 Woche vorher']];
+  const REM_DAY = [['', 'Keine'], ['d0', 'Am Tag des Termins (7:15 Uhr)'], ['d1', '1 Tag vorher (7:15 Uhr)'], ['d2', '2 Tage vorher (7:15 Uhr)'], ['d7', '1 Woche vorher (7:15 Uhr)']];
+  function remAt(e, code) { // Zeitpunkt „YYYY-MM-DDTHH:MM“ (Ortszeit) oder null
+    const m = /^([md])(\d+)$/.exec(code || '');
+    if (!m || !e?.date) return null;
+    const n = +m[2];
+    if (!e.time) return `${m[1] === 'd' ? addDaysISO(e.date, -n) : e.date}T${REM_MORGENS}`;
+    const dt = new Date(`${e.date}T${e.time}:00`);
+    if (m[1] === 'd') dt.setDate(dt.getDate() - n); else dt.setMinutes(dt.getMinutes() - n);
+    return `${toISO(dt)}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  }
+  const remLabel = (code, timed) => (timed ? REM_TIMED : REM_DAY).find(x => x[0] === code)?.[1] || (REM_TIMED.find(x => x[0] === code)?.[1] ?? '');
+  const relDayText = (from, to) => { const n = diffDays(from, to); return n === 0 ? 'heute' : n === 1 ? 'morgen' : n > 1 ? `in ${n} Tagen` : `war am ${fmtISO(to)}`; };
+  function terminReminders() {
+    const t = todayISO(), out = [];
+    for (const e of live(S.data.events)) {
+      if (!Array.isArray(e.erinnerung) || !e.erinnerung.length || e.type === 'ausfall' || e.type === 'tausch') continue;
+      if (e.date < addDaysISO(t, -1) || e.date > addDaysISO(t, 60)) continue;
+      const c = e.classId ? S.data.classes[e.classId] : null;
+      for (const code of e.erinnerung) {
+        const zeit = remAt(e, code);
+        if (!zeit) continue;
+        const n = diffDays(zeit.slice(0, 10), e.date);
+        const wann = n === 0 ? 'heute' : n === 1 ? 'morgen' : `am ${WD[wdOf(e.date)]}, ${fmtISO(e.date)}`;
+        out.push({ id: `${e.id}|r${code}`, zeit, text: `${evTitle(e)}${c ? ` (${clsLabel(c)})` : ''} ${wann}${e.time ? ` um ${e.time} Uhr` : ''}` });
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Wiedervorlage: an etwas erinnern lassen und die Erinnerung bei Bedarf weiterschieben ----------
+     d.wiedervorlagen[id] = { id, am (Tag der nächsten Erinnerung), erledigt, note, ev (eigener Termin) oder titel/datum/zeit }
+     Erinnert wird in der App (Cockpit, Heute) und per Push um 7:15 Uhr am Tag „am“. */
+  const wvAll = () => live(S.data.wiedervorlagen);
+  const wvOpen = () => wvAll().filter(w => !w.erledigt && w.am);
+  function wvInfo(w) { // Titel und Bezugsdatum – bei eigenen Terminen immer aktuell aus dem Termin
+    const e = w.ev ? S.data.events[w.ev] : null;
+    if (e && !e.deleted) { const c = e.classId ? S.data.classes[e.classId] : null; return { titel: `${evTitle(e)}${c ? ' · ' + clsLabel(c) : ''}`, datum: e.date, zeit: e.time || '' }; }
+    return { titel: w.titel || 'Wiedervorlage', datum: w.datum || '', zeit: w.zeit || '' };
+  }
+  const wvDue = (t = todayISO()) => wvOpen().filter(w => w.am <= t).sort((a, b) => a.am.localeCompare(b.am));
+  function wvReminders() {
+    const t = todayISO();
+    return wvOpen().filter(w => w.am >= addDaysISO(t, -1) && w.am <= addDaysISO(t, 60)).map(w => {
+      const i = wvInfo(w);
+      return { id: w.id, zeit: `${w.am}T${REM_MORGENS}`, text: `Wiedervorlage: ${i.titel}${i.datum ? ` – ${relDayText(w.am, i.datum)}${i.datum > w.am ? ` (${fmtISO(i.datum)})` : ''}` : ''}` };
+    });
+  }
+  function wvCards() {
+    return wvDue().map(w => {
+      const i = wvInfo(w);
+      const sub = [i.datum ? `${fmtLong(i.datum)}${i.zeit ? `, ${esc(i.zeit)} Uhr` : ''} · ${esc(relDayText(todayISO(), i.datum))}` : '', w.note ? esc(w.note) : ''].filter(Boolean).join(' · ');
+      return `<div class="remind wv"><div class="remind-ic">${icon('bell')}</div><div class="remind-body">
+        <strong>Wiedervorlage: ${esc(i.titel)}</strong>${sub ? `<span>${sub}</span>` : ''}
+        <div class="remind-btns"><button type="button" class="btn small ghost" data-action="wvSnooze" data-id="${esc(w.id)}" data-n="1">Morgen</button>
+          <button type="button" class="btn small ghost" data-action="wvSnooze" data-id="${esc(w.id)}" data-n="3">In 3 Tagen</button>
+          <button type="button" class="btn small ghost" data-action="wvSnooze" data-id="${esc(w.id)}" data-n="7">In 1 Woche</button>
+          <button type="button" class="btn small ghost" data-action="wvEdit" data-id="${esc(w.id)}">Anderes Datum …</button>
+          <button type="button" class="btn small primary" data-action="wvDone" data-id="${esc(w.id)}">Erledigt</button></div></div></div>`;
+    }).join('');
+  }
+  function wvRow(w) { // Liste unter Planer → Termine → „Wiedervorlage“
+    const i = wvInfo(w);
+    return `<button type="button" class="ev-row ${w.erledigt ? 'past' : ''}" data-action="wvEdit" data-id="${esc(w.id)}">${picto('termin')}
+      <span class="ev-date"><b>${WD[wdOf(w.am)]}</b>${fmtISO(w.am)}</span>
+      <span class="ev-main"><strong>${esc(i.titel)}</strong><small>${w.erledigt ? 'erledigt' : `erinnert ${relDays(diffDays(todayISO(), w.am))}`}${i.datum ? ` · Termin ${fmtISO(i.datum, true)}` : ''}${w.note ? ' · ' + esc(w.note) : ''}</small></span></button>`;
+  }
+  // Vorlauf-Auswahl: wie viele Tage vor dem Bezugsdatum erinnern
+  const WV_VOR = [['1', '1 Tag vorher'], ['3', '3 Tage vorher'], ['7', '1 Woche vorher'], ['14', '2 Wochen vorher'], ['x', 'an einem bestimmten Tag']];
+  const wvAmFor = (datum, vor) => { const t = todayISO(); if (!datum || vor === 'x') return null; const d = addDaysISO(datum, -Number(vor)); return d < t ? t : d; };
+  const wvVorOf = (datum, am) => { const v = WV_VOR.find(([k]) => k !== 'x' && datum && addDaysISO(datum, -Number(k)) === am); return v ? v[0] : 'x'; };
+  function wvSnooze(id, n) {
+    const w = S.data.wiedervorlagen[id];
+    if (!w || w.deleted) return;
+    const copy = Object.assign({}, w), am = addDaysISO(todayISO(), n);
+    commit(d => { d.wiedervorlagen[id] = Object.assign({}, w, { am, erledigt: false, updatedAt: now() }); });
+    toast(`Erinnert wieder ${relDays(n)} (${fmtISO(am)})`, { undo: () => commit(d => { d.wiedervorlagen[id] = Object.assign(copy, { updatedAt: now() }); }) });
+  }
+  function wvDone(id) {
+    const w = S.data.wiedervorlagen[id];
+    if (!w || w.deleted) return;
+    const copy = Object.assign({}, w);
+    commit(d => { d.wiedervorlagen[id] = Object.assign({}, w, { erledigt: true, updatedAt: now() }); });
+    toast('Wiedervorlage erledigt', { undo: () => commit(d => { d.wiedervorlagen[id] = Object.assign(copy, { updatedAt: now() }); }) });
+  }
+  async function wvDialog(w, preset = {}) { // anlegen (eigenständig oder zu einem Kalendertermin), Datum ändern, löschen
+    const isNew = !w || w.deleted;
+    const base = isNew ? Object.assign({ id: preset.id || 'wv-' + uid() }, preset) : w;
+    const i = wvInfo(base), fest = !!base.ev || !!base.cal;
+    const vor0 = isNew ? (i.datum ? '7' : 'x') : wvVorOf(i.datum, base.am);
+    const am0 = isNew ? (wvAmFor(i.datum, vor0) || addDaysISO(todayISO(), 1)) : base.am;
+    const body = `${fest ? `<p class="hint-box">${icon('cal')}<span><b>${esc(i.titel)}</b><br>${i.datum ? fmtLong(i.datum) + (i.zeit ? `, ${esc(i.zeit)} Uhr` : '') : ''}</span></p>`
+      : `<label class="field"><span>Worum geht es?</span><input id="w-t" maxlength="80" value="${esc(base.titel || '')}" placeholder="z. B. Notenschluss, Zeugnisnoten eintragen"></label>
+      <label class="field"><span>Datum (Frist, Termin – optional)</span><input type="date" id="w-d" value="${esc(base.datum || '')}"></label>`}
+      <div class="two-col"><label class="field"><span>Erinnern</span><select id="w-v">${WV_VOR.map(([k, l]) => `<option value="${k}" ${k === vor0 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field"><span>am</span><input type="date" id="w-am" value="${am0}"></label></div>
+      <div class="chips wv-quick">${[[1, 'Morgen'], [3, 'In 3 Tagen'], [7, 'In 1 Woche'], [14, 'In 2 Wochen']].map(([n, l]) => `<button type="button" class="chip" data-n="${n}">${l}</button>`).join('')}</div>
+      <label class="field"><span>Notiz (optional)</span><input id="w-n" maxlength="200" value="${esc(base.note || '')}"></label>
+      <p class="muted small">Die Wiedervorlage erscheint ab dem Tag im Cockpit und unter „Heute“ – mit Push-Nachricht um 7:15 Uhr, wenn Erinnerungen unter Mehr eingeschaltet sind. Dort kannst du sie weiterschieben oder abhaken.</p>
+      <p class="err" hidden></p>`;
+    const res = await openModal({
+      title: isNew ? 'Auf Wiedervorlage legen' : 'Wiedervorlage', body,
+      mount: root => {
+        const $ = q => root.querySelector(q);
+        const datum = () => fest ? i.datum : $('#w-d').value;
+        const sync = () => { const am = wvAmFor(datum(), $('#w-v').value); if (am) $('#w-am').value = am; };
+        $('#w-v').addEventListener('change', sync);
+        $('#w-d')?.addEventListener('change', sync);
+        $('#w-am').addEventListener('change', () => { $('#w-v').value = wvVorOf(datum(), $('#w-am').value); });
+        root.querySelectorAll('.wv-quick [data-n]').forEach(b => b.addEventListener('click', () => { $('#w-am').value = addDaysISO(todayISO(), +b.dataset.n); $('#w-v').value = wvVorOf(datum(), $('#w-am').value); }));
+      },
+      actions: [
+        ...(isNew ? [] : [{ label: 'Löschen', cls: 'danger', value: 'delete' }]),
+        ...(!isNew && !w.erledigt ? [{ label: 'Erledigt', value: 'done' }] : []),
+        { label: 'Abbrechen', value: null },
+        { label: 'Speichern', cls: 'primary', run: root => {
+          const am = root.querySelector('#w-am').value;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(am)) { shake(root.querySelector('#w-am')); return false; }
+          const out = { am, note: root.querySelector('#w-n').value.trim() };
+          if (!fest) {
+            out.titel = root.querySelector('#w-t').value.trim();
+            if (!out.titel) { shake(root.querySelector('#w-t')); return false; }
+            const dd = root.querySelector('#w-d').value; out.datum = /^\d{4}-\d{2}-\d{2}$/.test(dd) ? dd : '';
+          }
+          return out;
+        } }
+      ]
+    });
+    if (!res) return;
+    if (res === 'done') return wvDone(w.id);
+    if (res === 'delete') {
+      const copy = Object.assign({}, w);
+      commit(d => { d.wiedervorlagen[w.id] = { id: w.id, deleted: true, updatedAt: now() }; });
+      return toast('Wiedervorlage gelöscht', { undo: () => commit(d => { d.wiedervorlagen[w.id] = Object.assign(copy, { updatedAt: now() }); }) });
+    }
+    commit(d => { d.wiedervorlagen[base.id] = Object.assign({}, isNew ? base : w, res, { id: base.id, erledigt: false, updatedAt: now() }, isNew ? { createdAt: now() } : {}); });
+    toast(`Wiedervorlage am ${fmtLong(res.am)}`);
+  }
+  function wvCal(calId, tid) { // Wiedervorlage zu einem Termin aus Outlook/Google
+    const cal = S.data.calendars[calId], t = cal && (cal.termine || []).find(x => x.id === tid);
+    if (!t) return toast('Den Termin gibt es nicht mehr.', { error: true });
+    const id = 'wv-c-' + tid, w = S.data.wiedervorlagen[id];
+    return wvDialog(w && !w.deleted ? w : null, { id, cal: calId, titel: t.titel || 'Termin', datum: t.start.slice(0, 10), zeit: t.ganztags ? '' : t.start.slice(11, 16) });
+  }
+
   async function editEvent(ev, preset = {}) {
     if (ev?.type === 'tausch' || preset.type === 'tausch') return swapDialog(ev, preset);
     if (ev && !preset.edit) return eventInfo(ev);
@@ -5504,6 +5685,9 @@
     const cs = classesSorted();
     const date = ev?.date || preset.date || todayISO();
     const cid = ev ? (ev.classId || '') : (preset.cid || (S.view === 'kurse' ? S.courseId : '') || '');
+    let scope = ev?.type === 'ausfall' ? (ev.scope || (ev.from != null ? 'stunden' : 'ganz')) : 'ganz';
+    const rem0 = Array.isArray(ev?.erinnerung) ? ev.erinnerung : [];
+    const wvId = ev ? 'wv-' + ev.id : null, wv0 = wvId && S.data.wiedervorlagen[wvId] && !S.data.wiedervorlagen[wvId].deleted && !S.data.wiedervorlagen[wvId].erledigt ? S.data.wiedervorlagen[wvId] : null;
     const body = `<div class="seg full" id="m-type">${[['pruefung', 'Prüfung'], ['ausfall', 'Ausfall'], ['termin', 'Termin'], ...(canSwap ? [['tausch', 'Tausch']] : [])].map(([k, l]) => `<button type="button" data-t="${k}" class="${k === type ? 'on' : ''}">${l}</button>`).join('')}</div>
       <label class="field" id="m-kind-f"><span>Art</span><select id="m-kind">${EXAM_KINDS.map(k => `<option ${k === (ev?.kind || 'Klassenarbeit') ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
       <label class="field" id="m-tkind-f"><span>Bezeichnung</span><input id="m-tkind" maxlength="60" value="${esc(ev?.type === 'termin' ? ev.kind || '' : '')}" placeholder="z. B. Elternsprechtag, Konferenz"></label>
@@ -5511,35 +5695,131 @@
       <label class="field"><span>Datum</span><input type="date" id="m-date" value="${date}"></label>
       <div class="two-col" id="m-time-f"><label class="field"><span>von (optional)</span><input type="time" id="m-time" value="${esc(ev?.time || '')}"></label>
         <label class="field"><span>bis (optional)</span><input type="time" id="m-time2" value="${esc(ev?.timeEnd || '')}"></label></div>
+      <div class="field" id="m-scope-f"><span>Was fällt aus?</span>
+        <div class="seg full" id="m-scope">${[['ganz', 'Ganzer Tag'], ['stunden', 'Stunden'], ['ab', 'Ab Uhrzeit'], ['fenster', 'Zeitfenster']].map(([k, l]) => `<button type="button" data-s="${k}" class="${k === scope ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="two-col" id="m-sc-std"><label class="field"><span>von Stunde</span><select id="m-pf"></select></label><label class="field"><span>bis Stunde</span><select id="m-pt"></select></label></div>
+        <div class="chips" id="m-sc-quick"></div>
+        <label class="field" id="m-sc-ab"><span>Ab wann ist kein Unterricht mehr?</span><input type="time" id="m-ab" value="${esc(ev?.ab || '')}"></label>
+        <div class="two-col" id="m-sc-fe"><label class="field"><span>kein Unterricht von</span><input type="time" id="m-fv" value="${esc(ev?.fv || '')}"></label><label class="field"><span>bis</span><input type="time" id="m-fb" value="${esc(ev?.fb || '')}"></label></div></div>
       <label class="field"><span id="m-note-l">Bemerkung</span><input type="text" id="m-note" maxlength="200" value="${esc(ev?.note || '')}"></label>
-      <div class="field" id="m-aus-f"><span>Durch den Termin fallen Stunden aus</span><div id="m-aus" class="aus-pick"></div></div>
+      <div class="field" id="m-aus-f"><span>Durch den Termin fallen Stunden aus</span><div id="m-aus" class="aus-pick"></div>
+        <button type="button" class="btn small ghost" id="m-aus-zeit" hidden>${icon('clock')} Stunden passend zur Uhrzeit des Termins markieren</button></div>
+      <div class="two-col" id="m-rem-f"><label class="field"><span>Erinnerung</span><select id="m-rem1"></select></label><label class="field"><span>2. Erinnerung</span><select id="m-rem2"></select></label></div>
+      <div class="field" id="m-wv-f"><label class="check"><input type="checkbox" id="m-wv" ${wv0 ? 'checked' : ''}><span>Auf Wiedervorlage legen (z. B. eine Woche vorher erinnern, dann weiterschieben)</span></label>
+        <div class="two-col" id="m-wv-x"><label class="field"><span>Erinnern</span><select id="m-wv-v">${WV_VOR.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+          <label class="field"><span>am</span><input type="date" id="m-wv-d"></label></div></div>
       <p class="muted small" id="m-info"></p>
       <p class="err" hidden></p>`;
     const linked = ev ? live(S.data.events).filter(x => x.type === 'ausfall' && x.terminId === ev.id) : [];
-    const ausSel = new Set(linked.map(x => x.classId));
+    // Auswahl je Unterrichtsblock: Schlüssel „Kurs|erste Stunde des Blocks“ → „von-bis“
+    const ausSel = new Map();
+    const blocksOf = d => /^\d{4}-\d{2}-\d{2}$/.test(d) ? planLessonsOn(d).filter(l => !l.away && !(l.ausfall && !l.ausfall.terminId))
+      .reduce((acc, l) => { const p = acc[acc.length - 1]; if (p && p.cls.id === l.cls.id && p.to + 1 === l.from) { p.to = l.to; p.hours += l.hours; p.end = l.end; } else acc.push({ ...l }); return acc; }, []) : [];
+    if (ev) for (const b of blocksOf(ev.date)) {
+      for (const x of linked.filter(y => y.classId === b.cls.id)) {
+        if (x.from == null) ausSel.set(`${b.cls.id}|${b.from}`, `${b.from}-${b.to}`);
+        else if (x.from >= b.from && x.from <= b.to) ausSel.set(`${b.cls.id}|${b.from}`, `${x.from}-${Math.min(x.to ?? x.from, b.to)}`);
+      }
+    }
     let ausDate = null;
     const res = await openModal({
       title: isNew ? 'Neuer Eintrag' : `${evTitle(ev)} bearbeiten`, body,
       mount: (root, close) => {
+        const $ = q => root.querySelector(q);
+        const rangeOpts = b => { const o = [[`${b.from}-${b.to}`, b.hours > 1 ? `${pLabel(b.from, b.to)} (ganzer Block)` : pLabel(b.from, b.to)]];
+          if (b.hours > 1) for (let p = b.from; p <= b.to; p++) o.push([`${p}-${p}`, `nur ${p}. Std.`]);
+          if (b.hours > 2) for (let p = b.from + 1; p < b.to; p++) o.push([`${p}-${b.to}`, `ab ${p}. Std.`]);
+          return o; };
         const ausPick = () => {
-          const d = root.querySelector('#m-date').value;
-          root.querySelector('#m-aus-f').classList.toggle('hidden', type !== 'termin');
+          const d = $('#m-date').value;
+          $('#m-aus-f').classList.toggle('hidden', type !== 'termin');
           if (d === ausDate) return;
           ausDate = d;
-          const cls = /^\d{4}-\d{2}-\d{2}$/.test(d) ? [...new Map(lessonsOn(d).filter(l => !l.away).map(l => [l.cls.id, l])).values()] : [];
-          root.querySelector('#m-aus').innerHTML = cls.length ? cls.map(l => `<label class="check"><input type="checkbox" value="${l.cls.id}" ${ausSel.has(l.cls.id) ? 'checked' : ''}><span>${esc(clsLabel(l.cls))} <small class="muted">${pLabel(l.from, l.to)}</small></span></label>`).join('')
+          const bl = blocksOf(d);
+          $('#m-aus').innerHTML = bl.length ? bl.map(b => { const k = `${b.cls.id}|${b.from}`, v = ausSel.get(k), opts = rangeOpts(b);
+            if (v && !opts.some(o => o[0] === v)) opts.push([v, pLabel(...v.split('-').map(Number))]);
+            return `<div class="aus-blk"><label class="check"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}><span>${esc(clsLabel(b.cls))} <small class="muted">${pLabel(b.from, b.to)} · ${esc(b.start)}–${esc(b.end)}</small></span></label>
+              ${opts.length > 1 ? `<select data-k="${k}" ${v ? '' : 'hidden'}>${opts.map(([ov, ol]) => `<option value="${ov}" ${ov === (v || opts[0][0]) ? 'selected' : ''}>${ol}</option>`).join('')}</select>` : ''}</div>`; }).join('')
             : '<p class="muted small">An diesem Tag hast du laut Stundenplan keinen Unterricht.</p>';
-          root.querySelectorAll('#m-aus input').forEach(i => i.addEventListener('change', () => { if (i.checked) ausSel.add(i.value); else ausSel.delete(i.value); }));
+          root.querySelectorAll('#m-aus input[data-k]').forEach(i => i.addEventListener('change', () => {
+            const sel = root.querySelector(`#m-aus select[data-k="${i.dataset.k}"]`), b = bl.find(x => `${x.cls.id}|${x.from}` === i.dataset.k);
+            if (i.checked) ausSel.set(i.dataset.k, sel ? sel.value : `${b.from}-${b.to}`); else ausSel.delete(i.dataset.k);
+            if (sel) sel.hidden = !i.checked;
+          }));
+          root.querySelectorAll('#m-aus select[data-k]').forEach(s => s.addEventListener('change', () => ausSel.set(s.dataset.k, s.value)));
         };
+        // Termin mit Uhrzeit: betroffene Stunden automatisch ankreuzen (ohne „bis“: bis Schulschluss)
+        $('#m-aus-zeit').addEventListener('click', () => {
+          const d = $('#m-date').value, t1 = $('#m-time').value, t2 = $('#m-time2').value || '23:59';
+          if (!t1) { shake($('#m-time')); return; }
+          const pr = periodsInTime(d, t1, t2);
+          ausSel.clear();
+          if (pr) for (const b of blocksOf(d)) { const a = Math.max(b.from, pr[0]), z = Math.min(b.to, pr[1]); if (a <= z) ausSel.set(`${b.cls.id}|${b.from}`, `${a}-${z}`); }
+          ausDate = null; ausPick();
+          toast(ausSel.size ? 'Betroffene Stunden markiert – bei Bedarf anpassen' : 'In dieser Zeit hast du keinen Unterricht.');
+        });
+        const scopeRange = () => { // gewählter Umfang als Stunden [von, bis] oder null (= ganzer Tag)
+          const d = $('#m-date').value;
+          if (scope === 'stunden') { const f = +$('#m-pf').value, t = +$('#m-pt').value; return f && t ? [Math.min(f, t), Math.max(f, t)] : null; }
+          if (scope === 'ab') return $('#m-ab').value ? periodsInTime(d, $('#m-ab').value, '23:59') || [] : null;
+          if (scope === 'fenster') return $('#m-fv').value && $('#m-fb').value > $('#m-fv').value ? periodsInTime(d, $('#m-fv').value, $('#m-fb').value) || [] : null;
+          return null;
+        };
+        root._scopeRange = scopeRange;
+        let stdDate = null;
+        const scopeUi = () => {
+          const on = type === 'ausfall';
+          $('#m-scope-f').classList.toggle('hidden', !on);
+          root.querySelectorAll('#m-scope button').forEach(x => x.classList.toggle('on', x.dataset.s === scope));
+          $('#m-sc-std').classList.toggle('hidden', scope !== 'stunden');
+          $('#m-sc-quick').classList.toggle('hidden', scope !== 'stunden');
+          $('#m-sc-ab').classList.toggle('hidden', scope !== 'ab');
+          $('#m-sc-fe').classList.toggle('hidden', scope !== 'fenster');
+          const d = $('#m-date').value, c = $('#m-cls').value, key = d + '|' + c;
+          if (!on || stdDate === key) return;
+          stdDate = key;
+          const P = periods(/^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null), ls = /^\d{4}-\d{2}-\d{2}$/.test(d) ? planLessonsOn(d, c || null).filter(l => !l.away) : [];
+          const who = p => ls.filter(l => l.from <= p && p <= l.to).map(l => l.cls.name);
+          const opt = (p, sel) => `<option value="${p}" ${p === sel ? 'selected' : ''}>${p}. Std.${P[p - 1]?.start ? ` · ${P[p - 1].start}` : ''}${who(p).length ? ` – ${esc(who(p).join(', '))}` : ''}</option>`;
+          const pf0 = +$('#m-pf').value || ev?.from || ls[0]?.from || 1, pt0 = +$('#m-pt').value || ev?.to || ev?.from || ls[0]?.to || pf0;
+          $('#m-pf').innerHTML = P.map((_, i) => opt(i + 1, pf0)).join('');
+          $('#m-pt').innerHTML = P.map((_, i) => opt(i + 1, pt0)).join('');
+          // Doppelstunden: „nur 3. Std.“ / „nur 4. Std.“ mit einem Tipp
+          const q = [];
+          for (const l of ls.filter(x => x.to > x.from)) for (let p = l.from; p <= l.to; p++) q.push(`<button type="button" class="chip" data-p="${p}">${c ? '' : esc(l.cls.name) + ': '}nur ${p}. Std.</button>`);
+          $('#m-sc-quick').innerHTML = q.join('');
+          root.querySelectorAll('#m-sc-quick [data-p]').forEach(b => b.addEventListener('click', () => { $('#m-pf').value = $('#m-pt').value = b.dataset.p; upd(); }));
+        };
+        const remUi = () => {
+          const on = type !== 'ausfall';
+          $('#m-rem-f').classList.toggle('hidden', !on);
+          $('#m-wv-f').classList.toggle('hidden', !on);
+          $('#m-wv-x').classList.toggle('hidden', !$('#m-wv').checked);
+          const timed = type === 'termin' && !!$('#m-time').value, list = timed ? REM_TIMED : REM_DAY;
+          for (const [sid, i] of [['#m-rem1', 0], ['#m-rem2', 1]]) {
+            const s = $(sid), cur = s.dataset.init ? s.value : (rem0[i] || '');
+            s.dataset.init = '1';
+            let v = cur; if (!list.some(x => x[0] === v)) v = /^d\d+$/.test(v) ? v : v ? 'd0' : '';
+            if (!list.some(x => x[0] === v)) v = '';
+            s.innerHTML = list.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+          }
+        };
+        const wvSync = () => { const am = wvAmFor($('#m-date').value, $('#m-wv-v').value); if (am) $('#m-wv-d').value = am; };
+        $('#m-wv-v').value = wv0 ? wvVorOf(date, wv0.am) : '7';
+        $('#m-wv-d').value = wv0 ? wv0.am : (wvAmFor(date, '7') || todayISO());
+        $('#m-wv').addEventListener('change', () => { if ($('#m-wv').checked) wvSync(); remUi(); });
+        $('#m-wv-v').addEventListener('change', wvSync);
+        $('#m-wv-d').addEventListener('change', () => { $('#m-wv-v').value = wvVorOf($('#m-date').value, $('#m-wv-d').value); });
         const upd = () => {
-          ausPick();
+          ausPick(); scopeUi(); remUi();
+          $('#m-aus-zeit').hidden = type !== 'termin' || !$('#m-time').value;
           root.querySelectorAll('#m-type button').forEach(x => x.classList.toggle('on', x.dataset.t === type));
-          root.querySelector('#m-kind-f').classList.toggle('hidden', type !== 'pruefung');
-          root.querySelector('#m-tkind-f').classList.toggle('hidden', type !== 'termin');
-          root.querySelector('#m-time-f').classList.toggle('hidden', type !== 'termin');
-          root.querySelector('#m-all').textContent = type === 'ausfall' ? 'Ganzer Tag – alle Kurse' : type === 'termin' ? 'ohne Kurs' : 'Kurs wählen …';
-          root.querySelector('#m-note-l').textContent = type === 'ausfall' ? 'Grund' : type === 'pruefung' ? 'Themen / Bemerkung' : 'Notiz';
-          const d = root.querySelector('#m-date').value, c = root.querySelector('#m-cls').value;
+          $('#m-kind-f').classList.toggle('hidden', type !== 'pruefung');
+          $('#m-tkind-f').classList.toggle('hidden', type !== 'termin');
+          $('#m-time-f').classList.toggle('hidden', type !== 'termin');
+          $('#m-all').textContent = type === 'ausfall' ? 'alle Kurse' : type === 'termin' ? 'ohne Kurs' : 'Kurs wählen …';
+          $('#m-note-l').textContent = type === 'ausfall' ? 'Grund' : type === 'pruefung' ? 'Themen / Bemerkung' : 'Notiz';
+          const d = $('#m-date').value, c = $('#m-cls').value;
           let info = '';
           if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
             const fr = freeReason(d);
@@ -5550,15 +5830,20 @@
               else if (!lessonsOn(d, c).length) info = 'Hinweis: Laut Stundenplan hat der Kurs an diesem Tag keinen Unterricht.';
               else { const inf = examInfo({ classId: c, date: d }); info = `${fmtLong(d)} · ${relDays(inf.days)} · noch ${plural(inf.lessons ?? 0, 'Unterrichtsstunde', 'Unterrichtsstunden')} bis dahin.`; }
             } else if (type === 'ausfall') {
-              const ls = lessonsOn(d, c || null);
-              info = ls.length ? `Betroffen: ${ls.map(l => `${l.cls.name} ${l.cls.subject || ''} (${pLabel(l.from, l.to)})`).join(', ')}` : 'An diesem Tag ist laut Stundenplan kein Unterricht betroffen.';
+              const pr = scopeRange(), ls = planLessonsOn(d, c || null).filter(l => !l.away);
+              const hit = scope === 'ganz' ? ls.map(l => [l, l.from, l.to]) : (pr && pr.length ? ls.map(l => [l, Math.max(l.from, pr[0]), Math.min(l.to, pr[1])]).filter(x => x[1] <= x[2]) : []);
+              info = scope !== 'ganz' && !pr ? (scope === 'stunden' ? '' : 'Bitte die Uhrzeit eintragen.')
+                : hit.length ? `Betroffen: ${hit.map(([l, a, z]) => `${l.cls.name} ${l.cls.subject || ''} (${a === l.from && z === l.to ? pLabel(a, z) : `nur ${pLabel(a, z)}`})`).join(', ')}`
+                : 'Laut Stundenplan ist dadurch kein Unterricht betroffen.';
             }
           }
-          root.querySelector('#m-info').textContent = info;
+          $('#m-info').textContent = info;
         };
-        root.querySelector('#m-type').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (b.dataset.t === 'tausch') { close({ toSwap: true, date: root.querySelector('#m-date').value, cid: root.querySelector('#m-cls').value }); return; } type = b.dataset.t; upd(); });
-        root.querySelector('#m-date').addEventListener('change', upd);
-        root.querySelector('#m-cls').addEventListener('change', upd);
+        $('#m-type').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (b.dataset.t === 'tausch') { close({ toSwap: true, date: $('#m-date').value, cid: $('#m-cls').value }); return; } type = b.dataset.t; upd(); });
+        $('#m-scope').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; scope = b.dataset.s; upd(); });
+        $('#m-date').addEventListener('change', () => { if ($('#m-wv').checked) wvSync(); upd(); });
+        $('#m-cls').addEventListener('change', upd);
+        for (const q of ['#m-time', '#m-time2', '#m-pf', '#m-pt', '#m-ab', '#m-fv', '#m-fb']) $(q).addEventListener('change', upd);
         upd();
       },
       actions: [
@@ -5566,15 +5851,32 @@
         { label: 'Abbrechen', value: null },
         {
           label: 'Speichern', cls: 'primary', run: root => {
-            const d = root.querySelector('#m-date').value;
-            const c = root.querySelector('#m-cls').value || null;
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { shake(root.querySelector('#m-date')); return false; }
+            const $ = q => root.querySelector(q);
+            const d = $('#m-date').value;
+            const c = $('#m-cls').value || null;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { shake($('#m-date')); return false; }
             if (type === 'pruefung' && !c) { modalErr(root, 'Bitte einen Kurs wählen.'); return false; }
-            const kind = type === 'pruefung' ? root.querySelector('#m-kind').value : type === 'termin' ? (root.querySelector('#m-tkind').value.trim() || 'Termin') : null;
-            const ausCids = type === 'termin' ? [...root.querySelectorAll('#m-aus input:checked')].map(i => i.value) : [];
-            const tm = type === 'termin' ? root.querySelector('#m-time').value || null : null, tm2 = tm ? root.querySelector('#m-time2').value || null : null;
+            const kind = type === 'pruefung' ? $('#m-kind').value : type === 'termin' ? ($('#m-tkind').value.trim() || 'Termin') : null;
+            const ausBl = type === 'termin' ? [...ausSel.entries()] : [];
+            const tm = type === 'termin' ? $('#m-time').value || null : null, tm2 = tm ? $('#m-time2').value || null : null;
             if (tm && tm2 && tm2 <= tm) { modalErr(root, '„bis“ muss nach „von“ liegen.'); return false; }
-            return { type, kind, classId: c, date: d, time: tm, timeEnd: tm2, note: root.querySelector('#m-note').value.trim(), ausCids };
+            const out = { type, kind, classId: c, date: d, time: tm, timeEnd: tm2, note: $('#m-note').value.trim(), ausBl };
+            if (type === 'ausfall') {
+              Object.assign(out, { scope: null, from: null, to: null, ab: null, fv: null, fb: null });
+              if (scope === 'ab' && !$('#m-ab').value) { shake($('#m-ab')); return false; }
+              if (scope === 'fenster' && !($('#m-fv').value && $('#m-fb').value > $('#m-fv').value)) { modalErr(root, 'Bitte ein Zeitfenster eintragen („bis“ nach „von“).'); return false; }
+              const pr = root._scopeRange();
+              if (scope !== 'ganz') {
+                if (!pr || !pr.length) { modalErr(root, 'In dieser Zeit liegt laut Stundenraster keine Unterrichtsstunde.'); return false; }
+                Object.assign(out, { scope, from: pr[0], to: pr[1] });
+                if (scope === 'ab') out.ab = $('#m-ab').value;
+                if (scope === 'fenster') { out.fv = $('#m-fv').value; out.fb = $('#m-fb').value; }
+              }
+            }
+            out.erinnerung = type === 'ausfall' ? [] : [...new Set([$('#m-rem1').value, $('#m-rem2').value].filter(Boolean))];
+            out.wv = type !== 'ausfall' && $('#m-wv').checked ? ($('#m-wv-d').value || null) : null;
+            if (type !== 'ausfall' && $('#m-wv').checked && !/^\d{4}-\d{2}-\d{2}$/.test(out.wv || '')) { shake($('#m-wv-d')); return false; }
+            return out;
           }
         }
       ]
@@ -5584,21 +5886,36 @@
     if (res === 'delete') {
       const copy = Object.assign({}, S.data.events[ev.id]);
       const lk = linked.map(x => Object.assign({}, x));
-      commit(d => { d.events[ev.id] = { id: ev.id, deleted: true, updatedAt: now() }; for (const x of lk) d.events[x.id] = { id: x.id, deleted: true, updatedAt: now() }; });
-      toast('Eintrag gelöscht', { undo: () => commit(d => { d.events[ev.id] = Object.assign(copy, { updatedAt: now() }); for (const x of lk) d.events[x.id] = Object.assign(x, { updatedAt: now() }); }) });
+      const wvc = wvId && S.data.wiedervorlagen[wvId] && !S.data.wiedervorlagen[wvId].deleted ? Object.assign({}, S.data.wiedervorlagen[wvId]) : null;
+      commit(d => { d.events[ev.id] = { id: ev.id, deleted: true, updatedAt: now() }; for (const x of lk) d.events[x.id] = { id: x.id, deleted: true, updatedAt: now() }; if (wvc) d.wiedervorlagen[wvId] = { id: wvId, deleted: true, updatedAt: now() }; });
+      toast('Eintrag gelöscht', { undo: () => commit(d => { d.events[ev.id] = Object.assign(copy, { updatedAt: now() }); for (const x of lk) d.events[x.id] = Object.assign(x, { updatedAt: now() }); if (wvc) d.wiedervorlagen[wvId] = Object.assign(wvc, { updatedAt: now() }); }) });
       return;
     }
     const id = ev?.id || uid();
-    const ausCids = res.ausCids || [];
-    delete res.ausCids;
+    const ausBl = res.ausBl || [], wvAm = res.wv;
+    delete res.ausBl; delete res.wv;
+    // Ausfälle am Termin: ganzer Kurs (alle Blöcke vollständig) → ein Eintrag ohne Stunden wie bisher, sonst je Block mit Stunden
+    const neu = [];
+    if (res.type === 'termin') {
+      const bl = planLessonsOn(res.date).filter(l => !l.away && !(l.ausfall && !l.ausfall.terminId));
+      const byCls = groupBy(ausBl.map(([k, v]) => { const [cid, f0] = k.split('|'); const [a, z] = v.split('-').map(Number); return { cid, f0: +f0, a, z }; }), x => x.cid);
+      for (const [cid, xs] of byCls) {
+        const own = bl.filter(l => l.cls.id === cid), min = Math.min(...own.map(l => l.from)), max = Math.max(...own.map(l => l.to));
+        const hrs = sum(own.map(l => l.hours)), sel = sum(xs.map(x => x.z - x.a + 1));
+        if (own.length && sel >= hrs && xs.every(x => x.a >= min && x.z <= max)) neu.push({ aid: id + '-a-' + cid, cid });
+        else for (const x of xs) neu.push({ aid: `${id}-a-${cid}-${x.a}`, cid, from: x.a, to: x.z });
+      }
+    }
     commit(d => {
       d.events[id] = Object.assign({}, ev || {}, res, { id, updatedAt: now() });
       // Ausfälle, die an diesem Termin hängen: anlegen, verschieben, entfernen
-      for (const x of live(d.events).filter(y => y.type === 'ausfall' && y.terminId === id)) if (res.type !== 'termin' || !ausCids.includes(x.classId)) d.events[x.id] = { id: x.id, deleted: true, updatedAt: now() };
-      if (res.type === 'termin') for (const cid of ausCids) {
-        const aid = id + '-a-' + cid;
-        d.events[aid] = { id: aid, type: 'ausfall', kind: null, classId: cid, date: res.date, note: res.kind || 'Termin', terminId: id, updatedAt: now() };
-      }
+      const keep = new Set(neu.map(x => x.aid));
+      for (const x of live(d.events).filter(y => y.type === 'ausfall' && y.terminId === id)) if (!keep.has(x.id)) d.events[x.id] = { id: x.id, deleted: true, updatedAt: now() };
+      for (const x of neu) d.events[x.aid] = Object.assign({ id: x.aid, type: 'ausfall', kind: null, classId: x.cid, date: res.date, note: res.kind || 'Termin', terminId: id, updatedAt: now() }, x.from != null ? { from: x.from, to: x.to } : {});
+      // Wiedervorlage am Termin
+      const wid = 'wv-' + id, old = d.wiedervorlagen[wid];
+      if (wvAm) { if (!old || old.deleted || old.erledigt || old.am !== wvAm) d.wiedervorlagen[wid] = Object.assign({}, old && !old.deleted ? old : { createdAt: now() }, { id: wid, ev: id, am: wvAm, erledigt: false, updatedAt: now() }); }
+      else if (old && !old.deleted && !old.erledigt) d.wiedervorlagen[wid] = { id: wid, deleted: true, updatedAt: now() };
     });
     toast(isNew ? 'Gespeichert' : 'Geändert');
   }
@@ -6511,6 +6828,11 @@
     planToday() { S.planWeek = toISO(mondayOf(new Date())); render(); },
     lessonSheet(d) { lessonSheet(d.cid, d.date, +d.from); },
     newEvent(d) { editEvent(null, { cid: d.cid, type: d.type, date: d.date }); },
+    newWv() { wvDialog(null); },
+    wvSnooze(d) { wvSnooze(d.id, +d.n || 1); },
+    wvDone(d) { wvDone(d.id); },
+    wvEdit(d) { const w = S.data.wiedervorlagen[d.id]; if (w && !w.deleted) wvDialog(w); },
+    wvCal(d) { wvCal(d.cal, d.tid); },
     editEvent(d) { const e = S.data.events[d.eid]; if (e && !e.deleted) editEvent(e); },
     openNoten(d) { openNoten(d.cid, d.date); },
     notenTab(d) { S.notenTab = d.tab; S.detailStudent = null; S.assessId = null; render(); },
@@ -6680,6 +7002,7 @@
     cardNext() { S.cardStay = null; if (S.cardIdx < cardList().length) { S.cardIdx++; render(); } },
     cardRestart() { S.cardStay = null; S.cardIdx = 0; render(); },
     ovTab(d) { S.ovTab = d.tab; render(); },
+    ovOpen(d) { if (d.k === 'somi') S.ovOpenSomi = !S.ovOpenSomi; else S.ovOpenSchr = !S.ovOpenSchr; render(); },
     ovSort(d) { S.ovSort = d.k; render(); },
     studentDetail(d) { S.detailFrom = S.notenTab === 'uebersicht' ? null : S.notenTab; S.notenTab = 'uebersicht'; S.detailStudent = d.sid; render(); window.scrollTo(0, 0); },
     closeDetail() { S.detailStudent = null; if (S.detailFrom) { S.notenTab = S.detailFrom; S.detailFrom = null; } render(); },
@@ -7006,5 +7329,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
+    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();
