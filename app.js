@@ -1,7 +1,7 @@
-/*! Notenheft 6.5 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
+/*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.7.0';
+  const APP_VERSION = '7.8.0';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -233,8 +233,8 @@
   };
 
   const MAPS = ['classes', 'students', 'entries', 'events', 'holidays', 'assessments', 'results', 'overrides', 'warnings', 'obs', 'reminders', 'todos', 'kmkeys', 'calendars', 'prefs', 'mehrarbeit', 'wiedervorlagen', 'calrem'];
-  const NT = { muendlich: 'erfassen', tests: 'leistungen', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
-  const NT_REV = { erfassen: 'muendlich', leistungen: 'tests', uebersicht: 'uebersicht', zeugnis: 'zeugnis' };
+  const NT = { muendlich: 'erfassen', tests: 'leistungen', uebersicht: 'uebersicht', zeugnis: 'zeugnis', gewichtung: 'gewichtung' };
+  const NT_REV = { erfassen: 'muendlich', leistungen: 'tests', uebersicht: 'uebersicht', zeugnis: 'zeugnis', gewichtung: 'gewichtung' };
   Object.defineProperty(S, 'notenTab', { configurable: true, enumerable: true, get() { return NT[S.courseTab] || 'erfassen'; }, set(v) { S.courseTab = NT_REV[v] || 'muendlich'; } });
   Object.assign(S, { weekMode: 'grid', tFilter: 'alle', tPast: false, jRange: 'block', jCourse: null });
   const emptyData = () => {
@@ -312,6 +312,10 @@
       return collator.compare(x.slice(0, k), y.slice(0, k)) || byListPos(a, b); });
   }
   const entryStudents = cid => entryOrder(studentsOf(cid));
+  // Präsentationen gelten nur für die ausgewählten Kinder (a.kids), alle anderen Leistungen für den ganzen Kurs
+  const isPraes = a => !!a && a.type === 'praesentation';
+  const hasKid = (a, sid) => !isPraes(a) || !Array.isArray(a.kids) || a.kids.includes(sid);
+  const assessStudents = a => entryStudents(a.classId).filter(s => hasKid(a, s.id));
   const sortSeg = () => `<div class="seg sortseg" role="group" aria-label="Reihenfolge der Kinder"><span class="sortlbl">Sortieren</span>${NAME_SORTS.map(([k, l]) => `<button type="button" data-action="nameSort" data-k="${k}" class="${(S.nameSort === 'vor' ? 'vor' : 'nach') === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   // Kindersuche (mündliche Noten): passt, wenn jedes Suchwort am Anfang eines Namensteils steht
   const kidMatch = (s, q) => { const w = normName(s.name).split(' '); return normName(q).split(' ').filter(Boolean).every(t => w.some(x => x.startsWith(t))); };
@@ -321,7 +325,7 @@
     if (S.courseTab === 'muendlich') { const c = ensureClass(); return c && { key: 'm|' + c.id, students: entryStudents(c.id), card: S.mode === 'karte' }; }
     if (S.courseTab === 'tests' && S.assessId) {
       const a = S.data.assessments[S.assessId]; if (!a || a.deleted) return null;
-      return { key: 't|' + a.id, students: entryStudents(a.classId), card: a.type === 'vokabel' && S.vMode !== 'liste', a };
+      return { key: 't|' + a.id, students: assessStudents(a), card: a.type === 'vokabel' && S.vMode !== 'liste', a };
     }
     if (S.courseTab === 'zeugnis') { const c = ensureClass(); return c && { key: 'z|' + c.id + '|' + S.zTab, students: entryStudents(c.id), card: false }; }
     if (S.courseTab === 'tests' || S.courseTab === 'uebersicht') { const c = ensureClass(); return c && { key: S.courseTab + '|' + c.id, students: entryStudents(c.id), card: false }; }
@@ -826,32 +830,52 @@
   }
   const inHJ2 = () => todayISO() > termCfg().hj1End;
 
-  const resultOf = (aid, sid) => { const r = S.data.results[aid + '|' + sid]; return r && !r.deleted ? r : null; };
+  const resultOf = (aid, sid) => { const r = S.data.results[aid + '|' + sid]; return r && !r.deleted && hasKid(S.data.assessments[aid], sid) ? r : null; };
   const assessmentsOf = (cid, type, from, to) => live(S.data.assessments)
     .filter(a => a.classId === cid && (!type || a.type === type) && (!from || a.date >= from) && (!to || a.date <= to))
     .sort((a, b) => a.date.localeCompare(b.date) || collator.compare(a.title, b.title));
 
   // Gewichtung einer Arbeit (Standard 1); mündliche Prüfungen zählen zum schriftlichen Teil
   const weightOf = a => (a && a.weight > 0 ? a.weight : 1);
-  const artLabel = a => a.type === 'vokabel' ? 'Vokabeltest' : a.art === 'muendlich' ? 'Mündliche Prüfung' : 'schriftlich';
-  const VOK_ANTEIL = 0.15; // Anteil der Vokabeltests/Tests an der SoMi-Note
+  const artLabel = a => a.type === 'vokabel' ? 'Vokabeltest' : isPraes(a) ? 'Präsentation (SoMi)' : a.art === 'muendlich' ? 'Mündliche Prüfung' : 'schriftlich';
+  // SoMi-Gewichtung je Kurs in Prozent (c.gew, Reiter „Gewichtung“): Tests und Präsentation sind feste Anteile, mündlich ist der Rest.
+  // Hat ein Kind keine Präsentation (oder keinen Test), geht dieser Anteil an mündlich – es entsteht kein Nachteil.
+  const GEW_STD = { vok: 15, praes: 20 };
+  function gewOf(c) {
+    const g = (c && c.gew) || {}, pct = (x, d) => Number.isFinite(x) ? Math.min(100, Math.max(0, x)) : d;
+    const vok = pct(g.vok, GEW_STD.vok), praes = Math.min(pct(g.praes, GEW_STD.praes), 100 - vok);
+    return { vok, praes, muendl: 100 - vok - praes };
+  }
+  function somiMix(c, mA, vA, pA) { // Schnitte mündlich/Tests/Präsentation → SoMi und tatsächliche Anteile (0–1)
+    const g = gewOf(c), v = vA != null ? g.vok : 0, p = pA != null ? g.praes : 0, m = mA != null ? 100 - v - p : 0, all = m + v + p;
+    if (!all) return { somi: null, mShare: 0, vShare: 0, pShare: 0 };
+    const r = { mShare: m / all, vShare: v / all, pShare: p / all };
+    r.somi = r.mShare * (mA ?? 0) + r.vShare * (vA ?? 0) + r.pShare * (pA ?? 0);
+    return r;
+  }
+  const pctT = x => `${Math.round(x * 100)} %`;
+  const gewText = (c, withP = true) => { const g = gewOf(c), p = withP ? g.praes : 0; return `mündlich ${100 - g.vok - p} % · Tests ${g.vok} %${p ? ` · Präsentation ${p} %` : ''}`; };
+  // Rechenweg einer SoMi-Note, z. B. „85 % × 2,33 + 15 % × 1,00“ (nur, wenn mehrere Teile zählen)
+  function somiWeg(r, c) {
+    const t = [[r.mShare, r.mAvg], [r.vShare, r.vAvg], [r.pShare, r.pAvg]].filter(x => x[0] > 0 && x[1] != null);
+    return t.length > 1 ? t.map(([w, v]) => `${pctT(w)} × ${avgNum(v, 2, c)}`).join(' + ') : '';
+  }
+  const hasPraes = (c, from, to) => assessmentsOf(c.id, 'praesentation', from, to).length > 0;
   function calcRaw(s, c, from, to) {
     const inR = d => d >= from && d <= to;
     const ment = liveEntries().filter(e => e.studentId === s.id && e.kind === 'note' && e.grade && inR(e.date));
     const mUnits = S.data.settings.weighting === 'woche'
       ? [...groupBy(ment, e => weekKey(e.date)).values()].map(es => mean(es.map(e => e.grade)))
       : ment.map(e => e.grade);
-    const vok = [], schr = [];
+    const vok = [], schr = [], praes = [];
     for (const a of assessmentsOf(c.id, null, from, to)) {
       const r = resultOf(a.id, s.id);
       if (!r || r.value == null) continue;
-      if (a.type === 'vokabel') vok.push(r.value); else schr.push([r.value, weightOf(a)]);
+      if (a.type === 'vokabel') vok.push(r.value); else if (isPraes(a)) praes.push(r.value); else schr.push([r.value, weightOf(a)]);
     }
-    // SoMi: Tests zählen bei allen Kindern fest VOK_ANTEIL (15 %), mündlich den Rest – gibt es nur eins von beiden, zählt das allein
-    const mA = mean(mUnits), vA = mean(vok);
-    const somi = mA != null && vA != null ? (1 - VOK_ANTEIL) * mA + VOK_ANTEIL * vA : (mA ?? vA);
+    const mA = mean(mUnits), vA = mean(vok), pA = mean(praes), mix = somiMix(c, mA, vA, pA);
     const wSum = sum(schr.map(x => x[1]));
-    return { mCount: mUnits.length, mAvg: mA, vCount: vok.length, vAvg: vA, somi, schr: wSum ? sum(schr.map(x => x[0] * x[1])) / wSum : null, sCount: schr.length, weighted: schr.some(x => x[1] !== 1) };
+    return { mCount: mUnits.length, mAvg: mA, vCount: vok.length, vAvg: vA, pCount: praes.length, pAvg: pA, ...mix, schr: wSum ? sum(schr.map(x => x[0] * x[1])) / wSum : null, sCount: schr.length, weighted: schr.some(x => x[1] !== 1) };
   }
   // Oberstufe: von Hand eingetragene SoMi-Quartalsnote (liegt in overrides, Schlüssel …|<Jahr>-Q1-somi)
   const somiQKey = (c, s, qKey) => `${c.id}|${s.id}|${termCfg().sy}-${qKey}-somi`;
@@ -910,7 +934,6 @@
       if (q) { r.somiCalc = r.somi; r.somi = q.value; r.somiSet = true; }
     }
     r.total = r.somi != null && r.schr != null ? (r.somi + r.schr) / 2 : (r.somi ?? r.schr);
-    r.vShare = r.vCount ? (r.mCount ? VOK_ANTEIL : 1) : 0;
     r.suggest = snap(c, r.total);
     const key = `${c.id}|${s.id}|${termCfg().sy}-${term.key}`;
     const ov = S.data.overrides[key];
@@ -3154,34 +3177,42 @@
         <button type="button" class="btn" data-action="exportEntries">${icon('download')} Einzeleinträge als CSV</button>
       </div>`;
   }
-  // Tabelle der Noten: SoMi und schriftliche Leistungen lassen sich aufklappen – dann je Test/Arbeit eine eigene Spalte
+  // Tabelle der Noten: SoMi und schriftliche Leistungen lassen sich aufklappen – dann je mündlicher Woche/Test/Präsentation/Arbeit eine eigene Spalte
   function overviewTable(rows, cls = curCls(), from = null, to = null) {
     const th = (k, l, c = '') => `<th class="${c}"><button type="button" data-action="ovSort" data-k="${k}" class="${S.ovSort === k ? 'on' : ''}">${l}${S.ovSort === k ? ' ▾' : ''}</button></th>`;
     const avgs = rows.map(r => r.st.avg).filter(x => x != null);
     const all = cls ? assessmentsOf(cls.id, null, from, to) : [];
-    const tests = all.filter(a => a.type === 'vokabel'), arbeiten = all.filter(a => a.type !== 'vokabel');
+    const tests = all.filter(a => a.type === 'vokabel'), praes = all.filter(isPraes), arbeiten = all.filter(a => a.type === 'schriftlich');
     const openS = !!S.ovOpenSomi, openW = !!S.ovOpenSchr;
     const tog = (k, on, l, n) => `<button type="button" class="ov-tog ${on ? 'on' : ''}" data-action="ovOpen" data-k="${k}" aria-expanded="${on}">${on ? '▾' : '▸'} ${l}${n ? ` <small>${n}</small>` : ''}</button>`;
-    const short = a => esc(String(a.title || '').replace(/^Vokabeltest\s*/i, 'VT ').replace(/^Klassenarbeit\s*/i, 'KA ').replace(/^Klausur\s*/i, 'Kl. ').replace(/^Test – irregular verbs\s*/i, 'Irr. '));
+    const short = a => esc(String(a.title || '').replace(/^Vokabeltest\s*/i, 'VT ').replace(/^Klassenarbeit\s*/i, 'KA ').replace(/^Klausur\s*/i, 'Kl. ').replace(/^Test – irregular verbs\s*/i, 'Irr. ').replace(/^(Präsentation|Referat)\s*:?\s+(?=\S)/i, 'Präs. '));
     const aTh = a => `<th class="num ov-sub" title="${esc(a.title)} · ${fmtISO(a.date, true)}"><span>${short(a)}</span><small>${fmtISO(a.date)}</small></th>`;
-    const aTd = (a, s) => { const r = resultOf(a.id, s.id); return `<td class="num ov-sub">${!r ? '<span class="muted">–</span>' : r.value == null ? '<span class="muted" title="fehlte">f</span>' : `<span class="avg ${valCls(r.value)}">${esc(r.label || avgText(r.value, 1))}</span>`}</td>`; };
+    const aTd = (a, s) => { const r = resultOf(a.id, s.id); return `<td class="num ov-sub">${!r ? (hasKid(a, s.id) ? '<span class="muted">–</span>' : '') : r.value == null ? '<span class="muted" title="fehlte">f</span>' : `<span class="avg ${valCls(r.value)}">${esc(r.label || avgText(r.value, 1))}</span>`}</td>`; };
     const aAvg = a => { const v = rows.map(({ s }) => resultOf(a.id, s.id)?.value).filter(x => x != null); return `<td class="num ov-sub">${v.length ? avgText(mean(v), 1) : ''}</td>`; };
     const colAvg = k => { const v = rows.map(r => r.cr?.[k]).filter(x => x != null); return avgText(v.length ? mean(v) : null); };
-    const sCols = openS ? tests : [], wCols = openW ? arbeiten : [];
-    return `<div class="ov-togs">${tog('somi', openS, openS ? 'SoMi-Noten zuklappen' : 'SoMi-Noten aufklappen', tests.length ? plural(tests.length, 'Test', 'Tests') : '')}${tog('schr', openW, openW ? 'Schriftliche Leistungen zuklappen' : 'Schriftliche Leistungen aufklappen', arbeiten.length ? plural(arbeiten.length, 'Arbeit', 'Arbeiten') : '')}</div>
-      ${openS && !tests.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Tests – die SoMi besteht hier nur aus den mündlichen Noten (Einzelnoten unter „Wochen“).</p>' : ''}
+    // mündliche Einzelnoten: eine Spalte je Woche, darin jede Note einzeln
+    const { weeks, cells } = openS && cls ? matrixCells(entriesOf(cls.id, from, to)) : { weeks: [], cells: new Map() };
+    const mTd = (w, s) => `<td class="num ov-sub ov-m">${(cells.get(s.id + '|' + w) || []).slice().sort(byDate).map(e => `<span class="mcell ${e.kind === 'note' ? 'g' + e.grade : 'f'}" title="${esc(`${labelEntry(e)} · ${WD[wdOf(e.date)]} ${fmtISO(e.date)}${e.note ? ' · ' + e.note : ''}`)}">${e.kind === 'note' ? e.grade : e.kind === 'fehlte' ? 'f' : '–'}</span>`).join('')}</td>`;
+    const mAvg = w => { const v = rows.flatMap(({ s }) => (cells.get(s.id + '|' + w) || []).filter(e => e.kind === 'note' && e.grade).map(e => e.grade)); return `<td class="num ov-sub">${v.length ? avgText(mean(v), 1) : ''}</td>`; };
+    const sCols = openS ? [...tests, ...praes] : [], wCols = openW ? arbeiten : [];
+    const anz = [tests.length ? plural(tests.length, 'Test', 'Tests') : '', praes.length ? plural(praes.length, 'Präsentation', 'Präsentationen') : ''].filter(Boolean).join(' · ');
+    const weg = cr => cr ? somiWeg(cr, cls) : '';
+    return `<div class="ov-togs">${tog('somi', openS, openS ? 'SoMi-Noten zuklappen' : 'SoMi-Noten aufklappen', anz)}${tog('schr', openW, openW ? 'Schriftliche Leistungen zuklappen' : 'Schriftliche Leistungen aufklappen', arbeiten.length ? plural(arbeiten.length, 'Arbeit', 'Arbeiten') : '')}</div>
+      ${cls && (tests.length || praes.length) ? `<p class="muted small">SoMi = ${gewText(cls, praes.length > 0)}. Was ein Kind nicht hat, zählt bei ihm nicht – der Anteil geht an mündlich. <button type="button" class="link in-text" data-action="courseTab" data-tab="gewichtung">Gewichtung ändern</button></p>` : ''}
+      ${openS && !weeks.length && !sCols.length ? '<p class="muted small">Im gewählten Zeitraum gibt es noch keine SoMi-Noten.</p>' : ''}
       ${openW && !arbeiten.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Klassenarbeiten/Klausuren.</p>' : ''}
-      <div class="table-wrap"><table class="ov ${sCols.length || wCols.length ? 'ov-wide' : ''}">
-      <thead><tr>${th('name', 'Name')}${th('avg', 'mündl. Ø', 'num')}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Vokabeltests">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
+      <div class="table-wrap"><table class="ov ${weeks.length || sCols.length || wCols.length ? 'ov-wide' : ''}">
+      <thead><tr>${th('name', 'Name')}${weeks.map(w => `<th class="num ov-sub" title="mündliche Noten der Woche ab ${fmtISO(w, true)}"><span>KW ${isoWeek(parseISO(w))}</span><small>${fmtISO(w)}</small></th>`).join('')}${th('avg', 'mündl. Ø', `num ${weeks.length ? 'ov-grp' : ''}`)}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Tests + Präsentationen, gewichtet">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
       <tbody>${rows.map(({ s, st, cr }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
         <td>${esc(s.name)}</td>
-        <td class="num"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
+        ${weeks.map(w => mTd(w, s)).join('')}
+        <td class="num ${weeks.length ? 'ov-grp' : ''}"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
         ${sCols.map(a => aTd(a, s)).join('')}
-        <td class="num ${openS ? 'ov-grp' : ''}">${cr?.somi != null ? avgText(cr.somi) : '–'}</td>
+        <td class="num ${openS ? 'ov-grp' : ''}" title="${weg(cr)}">${cr?.somi != null ? avgText(cr.somi) : '–'}${openS && weg(cr) ? `<small class="ov-weg">${weg(cr)}</small>` : ''}</td>
         ${wCols.map(a => aTd(a, s)).join('')}
         <td class="num ${openW ? 'ov-grp' : ''}">${cr?.schr != null ? avgText(cr.schr) : '–'}</td>
         <td class="num">${trendHtml(st.trend)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Kursschnitt</td><td class="num">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Kursschnitt</td>${weeks.map(mAvg).join('')}<td class="num ${weeks.length ? 'ov-grp' : ''}">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
     </table></div>`;
   }
   function matrixCells(ents) {
@@ -3220,7 +3251,7 @@
     const weeks = [...groupBy(ents, e => weekKey(e.date)).entries()].sort((a, b) => b[0].localeCompare(a[0]));
     const obs = live(S.data.obs).filter(o => o.studentId === sid).sort((a, b) => b.date.localeCompare(a.date) || (b.updatedAt - a.updatedAt));
     const results = assessmentsOf(c.id).map(a => ({ a, r: resultOf(a.id, sid) })).filter(x => x.r);
-    return `<div class="subhead"><button type="button" class="btn ghost" data-action="closeDetail">${icon('left')} ${S.detailFrom === 'zeugnis' ? 'Zeugnis' : S.detailFrom === 'leistungen' ? 'Arbeiten/Klausuren' : S.detailFrom === 'erfassen' ? 'Mündlich' : 'Übersicht'}</button></div>
+    return `<div class="subhead"><button type="button" class="btn ghost" data-action="closeDetail">${icon('left')} ${S.detailFrom === 'zeugnis' ? 'Zeugnis' : S.detailFrom === 'gewichtung' ? 'Gewichtung' : S.detailFrom === 'leistungen' ? 'Arbeiten/Klausuren' : S.detailFrom === 'erfassen' ? 'Mündlich' : 'Übersicht'}</button></div>
       <section class="panel detail-head" ${ccStyle(c)}>
         <div class="dh-top"><div><h2 class="detail-name">${esc(s.name)}</h2><p class="muted small">${esc(clsLabel(c))} · ${levelLabel(c)} · Schuljahr ${tc.sy}/${String(tc.sy + 1).slice(2)}</p></div>
           <button type="button" class="btn small" data-action="printSheet" data-sid="${sid}">${icon('print')} Elternsprechtag</button></div>
@@ -3233,7 +3264,7 @@
       </section>
       <section class="panel"><div class="section-head tight"><h3>Entwicklung</h3>${chartRangeSeg()}</div>
         <div class="chart" data-chart="student" data-sid="${sid}"></div></section>
-      ${results.length ? `<section class="panel"><h3>Arbeiten/Klausuren</h3><ul class="plain-list">${results.map(({ a, r }) => `<li><div><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)} · ${artLabel(a)}${a.type !== 'vokabel' && weightOf(a) !== 1 ? ` · ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</span></div>
+      ${results.length ? `<section class="panel"><h3>Arbeiten, Tests &amp; Präsentationen</h3><ul class="plain-list">${results.map(({ a, r }) => `<li><div><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)} · ${artLabel(a)}${a.type === 'schriftlich' && weightOf(a) !== 1 ? ` · ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</span></div>
         <span class="res-chip ${r.value == null ? 'none' : valCls(r.value)}">${r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} · ${esc(r.label)}` : esc(r.label)}</span></li>`).join('')}</ul></section>` : ''}
       <section class="panel"><h3>Beobachtungen</h3>
         <form data-submit="addObs" class="obs-form"><input type="hidden" name="sid" value="${sid}"><textarea name="text" rows="2" maxlength="600" placeholder="z. B. beteiligt sich seit dem Referat deutlich mehr"></textarea>
@@ -3319,14 +3350,15 @@
       const tip = p.a.type === 'vokabel' ? `${p.a.title} (${fmtShort(p.a.date)}): ${testPts(p.a, p.r)} = ${p.r.label}` : `${p.a.title} (${fmtShort(p.a.date)}): ${p.r.label}`;
       const shape = p.a.type === 'vokabel'
         ? `<rect x="${(xx - 4.5).toFixed(1)}" y="${(yy - 4.5).toFixed(1)}" width="9" height="9" rx="1.5" class="cv"/>`
+        : isPraes(p.a) ? `<path d="M${xx.toFixed(1)},${(yy - 6.5).toFixed(1)}l6.5,11.5h-13z" class="cp"/>`
         : `<path d="M${xx.toFixed(1)},${(yy - 6.5).toFixed(1)}l6.5,6.5l-6.5,6.5l-6.5,-6.5z" class="cs"/>`;
       return shape + `<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="13" class="hit" data-tip="${esc(tip)}"/>`;
     }).join('');
-    const hasV = pts.some(p => p.a.type === 'vokabel'), hasS = pts.some(p => p.a.type !== 'vokabel');
-    const sp = pts.filter(p => p.a.type !== 'vokabel').sort((a, b) => a.a.date.localeCompare(b.a.date));
+    const hasV = pts.some(p => p.a.type === 'vokabel'), hasP = pts.some(p => isPraes(p.a)), hasS = pts.some(p => p.a.type === 'schriftlich');
+    const sp = pts.filter(p => p.a.type === 'schriftlich').sort((a, b) => a.a.date.localeCompare(b.a.date));
     const sline = sp.length > 1 ? `<path d="${sp.map((p, i) => `${i ? 'L' : 'M'}${x(p.wk).toFixed(1)},${y(p.v).toFixed(1)}`).join('')}" class="cl-s"/>` : '';
     const empty = !weekly.length && !pts.length;
-    return `<div class="chart-legend"><span><i class="lg lg-m"></i>Mündlich (Wochenschnitt)</span>${hasS ? '<span><i class="lg lg-s"></i>Schriftlich inkl. mündl. Prüfung</span>' : ''}${hasV ? '<span><i class="lg lg-v"></i>Vokabeltest</span>' : ''}</div>
+    return `<div class="chart-legend"><span><i class="lg lg-m"></i>Mündlich (Wochenschnitt)</span>${hasS ? '<span><i class="lg lg-s"></i>Schriftlich inkl. mündl. Prüfung</span>' : ''}${hasV ? '<span><i class="lg lg-v"></i>Vokabeltest</span>' : ''}${hasP ? '<span><i class="lg lg-p"></i>Präsentation</span>' : ''}</div>
       <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Notenentwicklung von ${esc(s.name)}, ${fmtISO(from, true)} bis ${fmtISO(to, true)}">${g}${sline}${line}${dots}${marks}
       ${empty ? `<text x="${W / 2}" y="${H / 2}" class="ct" text-anchor="middle">Noch keine Noten in diesem Zeitraum</text>` : ''}</svg><div class="chart-tip" hidden></div>`;
   }
@@ -3359,19 +3391,20 @@
     const linked = new Set(live(S.data.assessments).map(a => a.eventId).filter(Boolean));
     const exams = live(S.data.events).filter(e => e.type === 'pruefung' && e.classId === c.id && !linked.has(e.id) && e.date <= todayISO())
       .sort((a, b) => a.date.localeCompare(b.date));
-    const schr = assessmentsOf(c.id, 'schriftlich'), vok = assessmentsOf(c.id, 'vokabel');
+    const schr = assessmentsOf(c.id, 'schriftlich'), vok = assessmentsOf(c.id, 'vokabel'), praes = assessmentsOf(c.id, 'praesentation');
     const row = a => {
-      const rs = students.map(s => resultOf(a.id, s.id)).filter(Boolean);
+      const kids = assessStudents(a);
+      const rs = kids.map(s => resultOf(a.id, s.id)).filter(Boolean);
       const vals = rs.map(r => r.value).filter(v => v != null);
       const avg = mean(vals);
       return `<div class="as-wrap"><button type="button" class="as-row" data-action="openAssess" data-aid="${a.id}" ${ccStyle(c)}>
-        <div class="as-main"><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)}${a.prior ? ' · vom Vorgänger' : ''}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}${weightOf(a) !== 1 ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''} · ${rs.length}/${students.length} eingetragen</span></div>
+        <div class="as-main"><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)}${a.prior ? ' · vom Vorgänger' : ''}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}${weightOf(a) !== 1 ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''} · ${rs.length}/${kids.length} eingetragen${isPraes(a) ? ` · ${kids.length <= 4 ? kids.map(s => esc(s.name)).join(', ') : plural(kids.length, 'Kind', 'Kinder')}` : ''}</span></div>
         <span class="res-chip ${valCls(avg)}">Ø ${avg != null ? fmtNum(avg, 2) : '–'}</span>${icon('right')}</button>
         <button type="button" class="icon-btn plain as-del" data-action="deleteAssess" data-aid="${a.id}" aria-label="${esc(a.title)} löschen" title="Löschen">${icon('trash')}</button></div>`;
     };
     return `<div class="toolbar">${classSelect()}</div>${students.length ? kidBar(students, false) : ''}${kmPendingPanel(c)}
       <section class="section"><div class="section-head"><h2>Schriftliche Leistungen</h2><span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="schriftlich">${icon('plus')} Arbeit</button><button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-art="muendlich">${icon('plus')} Mündliche Prüfung</button>${takeoverOf(c) ? `<button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-prior="1">${icon('plus')} Vorgänger-Arbeit</button>` : ''}</span></div>
-        <p class="muted small pad">Klassenarbeiten bzw. Klausuren und mündliche Prüfungen – zählen 50 % der Zeugnisnote. Gewichtung je Arbeit über den Stift in der Arbeit.${takeoverOf(c) ? ` Kurs übernommen am ${fmtISO(takeoverOf(c), true)}: Arbeiten des Vorgängers mit „Vorgänger-Arbeit“ anlegen – sie zählen wie eigene.` : ''}</p>
+        <p class="muted small pad">Klassenarbeiten bzw. Klausuren und mündliche Prüfungen – zählen 50 % der Zeugnisnote. Gewichtung je Arbeit im Reiter „Gewichtung“ oder über den Stift in der Arbeit.${takeoverOf(c) ? ` Kurs übernommen am ${fmtISO(takeoverOf(c), true)}: Arbeiten des Vorgängers mit „Vorgänger-Arbeit“ anlegen – sie zählen wie eigene.` : ''}</p>
         ${exams.length ? `<div class="mini-list">${exams.map(e => `<button type="button" class="mini-row" data-action="assessFromEvent" data-eid="${e.id}" ${ccStyle(c)}><span class="dot"></span><span class="mini-date">${fmtShort(e.date)}</span><span class="mini-text"><strong>${esc(e.kind || 'Prüfung')}</strong> aus der Planung – Noten eintragen</span>${icon('right')}</button>`).join('')}</div>` : ''}
         ${schr.length ? `<div class="as-list">${schr.map(row).join('')}</div>` : ''}
         ${kmKey() ? `<button type="button" class="btn import-btn" data-action="kmPaste">${icon('copy')} Ergebnis aus der Korrektur-App einfügen</button>` : ''}
@@ -3380,7 +3413,11 @@
       <section class="section"><div class="section-head"><h2>Tests</h2>${c.vocab ? `<span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="vokabel">${icon('plus')} Vokabeltest</button><button type="button" class="link" data-action="newAssess" data-type="vokabel" data-scale="gram30">${icon('plus')} Test – irregular verbs</button></span>` : ''}</div>
         ${c.vocab ? (vok.length ? `<div class="as-list">${vok.map(row).join('')}</div>${vocabMatrix(c, vok, students)}`
           : '<p class="muted small pad">Noch keine Tests. Vokabeltest: max. 10 Punkte, halbe Punkte möglich. Test – irregular verbs: Zahl der richtigen Lücken (von 30) antippen. Die Note wird jeweils automatisch berechnet.</p>')
-          : `<div class="panel slim"><p class="muted small">Vokabeltests und Tests – irregular verbs sind für diesen Kurs ausgeschaltet. Eingeschaltet zählen sie 15 % der SoMi-Note.</p><button type="button" class="btn small" data-action="enableVocab">Tests einschalten</button></div>`}
+          : `<div class="panel slim"><p class="muted small">Vokabeltests und Tests – irregular verbs sind für diesen Kurs ausgeschaltet. Eingeschaltet zählen sie ${gewOf(c).vok} % der SoMi-Note.</p><button type="button" class="btn small" data-action="enableVocab">Tests einschalten</button></div>`}
+      </section>
+      <section class="section"><div class="section-head"><h2>Präsentationen (SoMi)</h2><span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="praesentation">${icon('plus')} Präsentation</button></span></div>
+        <p class="muted small pad">Präsentationen und Referate einzelner Kinder – zählen ${gewOf(c).praes} % der SoMi-Note, aber nur bei den Kindern, die du auswählst. Bei allen anderen ändert sich nichts.</p>
+        ${praes.length ? `<div class="as-list">${praes.map(row).join('')}</div>` : ''}
       </section>`;
   }
   function vocabMatrix(c, vok, students) {
@@ -3397,17 +3434,17 @@
   }
   function viewAssessment(a) {
     const c = S.data.classes[a.classId];
-    const students = entryStudents(c.id);
+    const students = assessStudents(a);
     const done = students.filter(s => resultOf(a.id, s.id)).length;
     const vals = students.map(s => resultOf(a.id, s.id)).filter(r => r && r.value != null).map(r => r.value);
     const spiegel = [1, 2, 3, 4, 5, 6].map(n => vals.filter(v => Math.round(v + 1e-9) === n || (n === 1 && v < 1)).length);
     let html = `<div class="subhead"><button type="button" class="btn ghost" data-action="closeAssess">${icon('left')} Arbeiten/Klausuren</button></div>
-      <section class="panel as-head" ${ccStyle(c)}><div><h2>${esc(a.title)}</h2><p class="muted small">${esc(clsLabel(c))} · ${fmtLong(a.date)} · ${a.type === 'vokabel' ? (isGram(a) ? 'Test – irregular verbs, 30 Lücken – zählt wie ein Vokabeltest' : 'Vokabeltest, max. 10 Punkte') : a.art === 'muendlich' ? 'mündliche Prüfung (zählt zum schriftlichen Teil)' : 'schriftliche Leistung'}${a.type !== 'vokabel' ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</p>
+      <section class="panel as-head" ${ccStyle(c)}><div><h2>${esc(a.title)}</h2><p class="muted small">${esc(clsLabel(c))} · ${fmtLong(a.date)} · ${a.type === 'vokabel' ? (isGram(a) ? 'Test – irregular verbs, 30 Lücken – zählt wie ein Vokabeltest' : 'Vokabeltest, max. 10 Punkte') : isPraes(a) ? `Präsentation – zählt ${gewOf(c).praes} % der SoMi-Note, nur bei den ausgewählten Kindern` : a.art === 'muendlich' ? 'mündliche Prüfung (zählt zum schriftlichen Teil)' : 'schriftliche Leistung'}${a.type === 'schriftlich' ? ` · Gewicht ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</p>
         <div class="spiegel">${spiegel.map((n, i) => `<span class="g${i + 1}"><b>${i + 1}</b>${n}</span>`).join('')}<span class="sp-avg">Ø ${vals.length ? fmtNum(mean(vals), 2) : '–'}</span></div></div>
         <button type="button" class="icon-btn plain" data-action="editAssess" data-aid="${a.id}" aria-label="Bearbeiten">${icon('pencil')}</button></section>
       ${a.km ? `<p class="muted small">Noten aus dem Klausurmanager übernommen.${a.kmMissing && a.kmMissing.length ? ` Ohne Kind im Kurs: ${esc(a.kmMissing.join(', '))} – Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.` : ''}</p>` : ''}
       <div class="progress-line"><div class="bar" ${ccStyle(c)}><div style="width:${students.length ? Math.round(done / students.length * 100) : 0}%"></div></div><span>${done}/${students.length} eingetragen</span></div>`;
-    if (!students.length) return html + emptyState('Keine Kinder in diesem Kurs', '', `<button type="button" class="btn primary" data-action="openCourse" data-cid="${c.id}" data-tab="schueler">Kinder hinzufügen</button>`, 'users');
+    if (!students.length) return html + (isPraes(a) ? emptyState('Kein Kind ausgewählt', 'Über den Stift oben Kinder auswählen.', '', 'users') : emptyState('Keine Kinder in diesem Kurs', '', `<button type="button" class="btn primary" data-action="openCourse" data-cid="${c.id}" data-tab="schueler">Kinder hinzufügen</button>`, 'users'));
     // Karten oder Liste – für Tests und Arbeiten gleich (Arbeiten starten in der Liste)
     const voc = a.type === 'vokabel', karte = voc ? S.vMode !== 'liste' : S.kaMode === 'karte', act = voc ? 'vMode' : 'kaMode';
     html += `<div class="seg" style="margin-bottom:12px"><button type="button" data-action="${act}" data-m="liste" class="${karte ? '' : 'on'}">${icon('list')}<span>Liste</span></button><button type="button" data-action="${act}" data-m="karte" class="${karte ? 'on' : ''}">${icon('cards')}<span>Karten</span></button></div>`;
@@ -3421,7 +3458,8 @@
         <button type="button" class="nt-btn ${r && r.value == null ? 'on' : ''}" data-action="resAbsent" data-aid="${a.id}" data-sid="${s.id}" title="${absentTitle(a)}" aria-label="${esc(s.name)}: ${absentTitle(a)}">fehlte</button></div>`;
     }).join('')}</div>`;
   }
-  const absentTitle = a => a.type === 'vokabel' ? 'fehlte beim Test' : 'nicht mitgeschrieben (fehlte)';
+  const absentWord = a => isPraes(a) ? 'nicht gehalten' : 'nicht mitgeschrieben';
+  const absentTitle = a => a.type === 'vokabel' ? 'fehlte beim Test' : `${absentWord(a)} (fehlte)`;
   function setAbsent(a, sid) { // „fehlte“ bzw. „nicht mitgeschrieben“ – keine Note, Arbeiten bekommen das Nachschrift-To-do
     setResult(a, sid, a.type === 'vokabel' ? { points: null, label: 'fehlte', value: null } : { value: null, label: 'nt' });
   }
@@ -3439,10 +3477,10 @@
         <button type="button" class="icon-btn" data-action="kaGo" data-i="${i + 1}" aria-label="Nächstes Kind">${icon('right')}</button>
       </div>
       <div class="card-name">${esc(s.name)}</div>
-      <div class="card-info">${r ? (r.value == null ? '<span class="res-chip none">nicht mitgeschrieben</span>' : `<span class="res-chip ${valCls(r.value)}">Note ${esc(r.label)}</span>`) : '<span class="muted">noch nicht eingetragen</span>'}</div>
+      <div class="card-info">${r ? (r.value == null ? `<span class="res-chip none">${absentWord(a)}</span>` : `<span class="res-chip ${valCls(r.value)}">Note ${esc(r.label)}</span>`) : '<span class="muted">noch nicht eingetragen</span>'}</div>
       ${gradeGroups(GRID.map(([l, v]) => ({ g: gOf(v), html: `<button type="button" class="pbtn ${r && r.label === l ? 'on' : ''}" data-action="cardRes" data-l="${l}" aria-label="Note ${l} für ${esc(s.name)}">${l}</button>` })), { cols: 3, label: 'Note' })}
-      <div class="card-extra two"><button type="button" class="btn nt-card ${r && r.value == null ? 'on' : ''}" data-action="cardResAbsent">nicht mitgeschrieben</button><button type="button" class="btn" data-action="vocabClear" ${r ? '' : 'disabled'}>Eintrag löschen</button></div>
-      <p class="hint"><button type="button" class="chip-toggle ${auto ? 'on' : ''}" data-action="toggleAutoNext">automatisch weiter</button>${canHover() ? ' · Tastatur: ← → blättern, F = nicht mitgeschrieben' : ''}</p>
+      <div class="card-extra two"><button type="button" class="btn nt-card ${r && r.value == null ? 'on' : ''}" data-action="cardResAbsent">${absentWord(a)}</button><button type="button" class="btn" data-action="vocabClear" ${r ? '' : 'disabled'}>Eintrag löschen</button></div>
+      <p class="hint"><button type="button" class="chip-toggle ${auto ? 'on' : ''}" data-action="toggleAutoNext">automatisch weiter</button>${canHover() ? ' · Tastatur: ← → blättern, F = ' + absentWord(a) : ''}</p>
     </div>`;
   }
   function vocabCard(a, c, students) {
@@ -3504,7 +3542,7 @@
       body: `<p class="muted small">${esc(a.title)} · ${fmtShort(a.date)}</p>
         ${gradeGroups(GRID.map(([l, v]) => ({ g: gOf(v), html: `<button type="button" class="pbtn ${r && r.label === l ? 'on' : ''}" data-l="${l}">${l}</button>` })), { cols: 3 })}`,
       mount: (root, close) => root.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => close(b.dataset.l))),
-      actions: [...(r ? [{ label: 'Entfernen', cls: 'danger', value: '__del' }] : []), { label: 'nicht mitgeschrieben', value: '__nt' }, { label: 'Abbrechen', value: null }]
+      actions: [...(r ? [{ label: 'Entfernen', cls: 'danger', value: '__del' }] : []), { label: absentWord(a), value: '__nt' }, { label: 'Abbrechen', value: null }]
     });
     if (!res) return;
     if (res === '__del') commit(d => { d.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; nsTodoSync(d, d.assessments[a.id]); });
@@ -3514,16 +3552,16 @@
   }
   function cardResSave(l) { // Karte einer Arbeit: Note (l) oder nicht mitgeschrieben (null), dann ggf. zum nächsten Kind
     const a = S.data.assessments[S.assessId]; if (!a) return;
-    const students = entryStudents(a.classId), i = S.vIdx || 0, s = students[i];
+    const students = assessStudents(a), i = S.vIdx || 0, s = students[i];
     if (!s) return;
     if (S.autoNext !== false) S.vIdx = i + 1; // erst weiterschalten, dann speichern (speichern zeichnet neu)
     if (l == null) setAbsent(a, s.id); else setResult(a, s.id, { value: gridValue(l), label: l });
-    toast(`${s.name}: ${l == null ? 'nicht mitgeschrieben' : l}`, { undo: () => { commit(dd => { dd.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; nsTodoSync(dd, dd.assessments[a.id]); }); S.vIdx = i; render(); } });
+    toast(`${s.name}: ${l == null ? absentWord(a) : l}`, { undo: () => { commit(dd => { dd.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; nsTodoSync(dd, dd.assessments[a.id]); }); S.vIdx = i; render(); } });
     S.kidQ = '';
   }
   function vocabSave(points) {
     const a = S.data.assessments[S.assessId];
-    const students = entryStudents(a.classId);
+    const students = assessStudents(a);
     const s = students[S.vIdx || 0];
     if (!s) return;
     const label = isGram(a) ? gramLabel(points) : vocabLabel(points);
@@ -3545,9 +3583,10 @@
     toast('Gelöscht');
     return true;
   }
+  const GEW_STUFEN = [0.5, 1, 1.5, 2, 2.5, 3]; // Gewicht einer Arbeit
   async function editAssessment(a, preset = {}) {
     const isNew = !a;
-    const type = a?.type || preset.type || 'schriftlich';
+    const type = a?.type || preset.type || 'schriftlich', pr = type === 'praesentation';
     const gram = a ? isGram(a) : preset.scale === 'gram30';
     const art = a?.art || preset.art || (/mündlich/i.test(preset.title || '') ? 'muendlich' : 'schriftlich');
     const wNow = weightOf(a);
@@ -3556,15 +3595,16 @@
     const prior = a ? !!a.prior : !!preset.prior, tk = takeoverOf(c);
     const nPrior = assessmentsOf(c.id, 'schriftlich').filter(x => x.prior).length;
     const res = await openModal({
-      title: isNew ? (type === 'vokabel' ? (gram ? 'Neuer Test – irregular verbs' : 'Neuer Vokabeltest') : prior ? 'Arbeit des Vorgängers' : 'Neue schriftliche Leistung') : 'Bearbeiten',
+      title: isNew ? (pr ? 'Neue Präsentation' : type === 'vokabel' ? (gram ? 'Neuer Test – irregular verbs' : 'Neuer Vokabeltest') : prior ? 'Arbeit des Vorgängers' : 'Neue schriftliche Leistung') : 'Bearbeiten',
       autofocus: canHover(),
-      body: `${isNew && prior ? `<p class="muted small">Arbeit, die vor der Übernahme${tk ? ` am ${fmtISO(tk, true)}` : ''} geschrieben wurde. Sie zählt wie jede andere Arbeit zur schriftlichen Note.</p>` : ''}<label class="field"><span>Bezeichnung</span><input id="m-t" maxlength="60" value="${esc(a?.title || preset.title || (type === 'vokabel' ? (gram ? `Test – irregular verbs ${nVok + 1}` : `Vokabeltest ${nVok + 1}`) : prior ? `${isSII(c) ? 'Klausur' : 'Klassenarbeit'} ${nPrior + 1} (Vorgänger)` : ''))}" placeholder="${type === 'vokabel' ? (gram ? 'z. B. Irregular verbs 1' : 'z. B. Vokabeltest Unit 1') : art === 'muendlich' ? 'z. B. Mündliche Prüfung' : 'z. B. Klassenarbeit 1'}"></label>
+      body: `${isNew && prior ? `<p class="muted small">Arbeit, die vor der Übernahme${tk ? ` am ${fmtISO(tk, true)}` : ''} geschrieben wurde. Sie zählt wie jede andere Arbeit zur schriftlichen Note.</p>` : ''}<label class="field"><span>Bezeichnung</span><input id="m-t" maxlength="60" value="${esc(a?.title || preset.title || (pr ? '' : type === 'vokabel' ? (gram ? `Test – irregular verbs ${nVok + 1}` : `Vokabeltest ${nVok + 1}`) : prior ? `${isSII(c) ? 'Klausur' : 'Klassenarbeit'} ${nPrior + 1} (Vorgänger)` : ''))}" placeholder="${pr ? 'z. B. Referat London' : type === 'vokabel' ? (gram ? 'z. B. Irregular verbs 1' : 'z. B. Vokabeltest Unit 1') : art === 'muendlich' ? 'z. B. Mündliche Prüfung' : 'z. B. Klassenarbeit 1'}"></label>
         <label class="field"><span>Datum</span><input type="date" id="m-d" value="${a?.date || preset.date || (prior && tk ? addDaysISO(tk, -1) : todayISO())}"></label>
-        ${type !== 'vokabel' ? `<div class="two-col"><label class="field"><span>Art</span><select id="m-art"><option value="schriftlich" ${art !== 'muendlich' ? 'selected' : ''}>Klassenarbeit / Klausur</option><option value="muendlich" ${art === 'muendlich' ? 'selected' : ''}>Mündliche Prüfung</option></select></label>
-          <label class="field"><span>Gewichtung</span><select id="m-w">${[0.5, 1, 1.5, 2, 3].map(w => `<option value="${w}" ${Math.abs(w - wNow) < 1e-9 ? 'selected' : ''}>×${String(w).replace('.', ',')}${w === 1 ? ' (normal)' : ''}</option>`).join('')}</select></label></div>
+        ${pr ? `<div class="field"><span>Wer hat präsentiert?</span><div class="kid-pick">${entryStudents(c.id).map(s => `<label class="check"><input type="checkbox" data-kidsel="${s.id}" ${a && hasKid(a, s.id) ? 'checked' : ''}><span>${esc(s.name)}</span></label>`).join('')}</div><small class="muted">Nur bei diesen Kindern zählt die Präsentation zur SoMi-Note.</small></div>` : ''}
+        ${type === 'schriftlich' ? `<div class="two-col"><label class="field"><span>Art</span><select id="m-art"><option value="schriftlich" ${art !== 'muendlich' ? 'selected' : ''}>Klassenarbeit / Klausur</option><option value="muendlich" ${art === 'muendlich' ? 'selected' : ''}>Mündliche Prüfung</option></select></label>
+          <label class="field"><span>Gewichtung</span><select id="m-w">${GEW_STUFEN.map(w => `<option value="${w}" ${Math.abs(w - wNow) < 1e-9 ? 'selected' : ''}>×${String(w).replace('.', ',')}${w === 1 ? ' (normal)' : ''}</option>`).join('')}</select></label></div>
           ${prior || tk ? `<label class="check"><input type="checkbox" id="m-prior" ${prior ? 'checked' : ''}><span>Arbeit des Vorgängers (vor der Übernahme geschrieben)</span></label>` : ''}` : ''}`,
       actions: [...(isNew ? [] : [{ label: 'Löschen', cls: 'danger', value: 'delete' }]), { label: 'Abbrechen', value: null },
-        { label: isNew ? 'Anlegen' : 'Speichern', cls: 'primary', run: root => { const t = root.querySelector('#m-t').value.trim(), d = root.querySelector('#m-d').value; if (!t) { shake(root.querySelector('#m-t')); return false; } if (!d) { shake(root.querySelector('#m-d')); return false; } const out = { title: t, date: d }; if (root.querySelector('#m-art')) { out.art = root.querySelector('#m-art').value; out.weight = +root.querySelector('#m-w').value; } if (root.querySelector('#m-prior')) out.prior = root.querySelector('#m-prior').checked; return out; } }]
+        { label: isNew ? 'Anlegen' : 'Speichern', cls: 'primary', run: root => { const t = root.querySelector('#m-t').value.trim(), d = root.querySelector('#m-d').value; if (!t) { shake(root.querySelector('#m-t')); return false; } if (!d) { shake(root.querySelector('#m-d')); return false; } const out = { title: t, date: d }; if (pr) { out.kids = [...root.querySelectorAll('[data-kidsel]:checked')].map(x => x.dataset.kidsel); if (!out.kids.length) { shake(root.querySelector('.kid-pick')); toast('Bitte mindestens ein Kind auswählen'); return false; } } if (root.querySelector('#m-art')) { out.art = root.querySelector('#m-art').value; out.weight = +root.querySelector('#m-w').value; } if (root.querySelector('#m-prior')) out.prior = root.querySelector('#m-prior').checked; return out; } }]
     });
     if (!res) return null;
     if (res === 'delete') { await deleteAssessment(a); return null; }
@@ -4294,7 +4334,7 @@
         plan: l.away ? 'getauscht' : l.cancelled ? 'ausgefallen' : 'regulär', grund: l.away ? l.cancelled || 'Tausch' : l.cancelled || (l.swapIn ? `Tausch (statt ${swapName(l.swapFrom, l.cls)})` : '') });
     }
     const pruefungen = live(S.data.events).filter(e => e.type === 'pruefung' && e.classId && S.data.classes[e.classId]).map(e => {
-      const a = live(S.data.assessments).find(x => x.eventId === e.id || (x.classId === e.classId && Math.abs(diffDays(x.date, e.date)) <= 7 && x.type !== 'vokabel'));
+      const a = live(S.data.assessments).find(x => x.eventId === e.id || (x.classId === e.classId && Math.abs(diffDays(x.date, e.date)) <= 7 && x.type === 'schriftlich'));
       return { id: e.id, datum: e.date, kursId: e.classId, kurs: clsLabel(S.data.classes[e.classId]), art: e.kind || 'Prüfung', notiz: e.note || '', noten: a ? live(S.data.results).filter(r => r.assessmentId === a.id && r.value != null).length : 0 };
     }).sort((a, b) => a.datum.localeCompare(b.datum));
     const feiertageListe = [];
@@ -4447,6 +4487,54 @@
     return top.length === 1 ? top[0] : null;
   }
 
+  /* ---------- Gewichtung der Teilnoten (je Kurs) ---------- */
+  const gewNur = c => { const g = gewOf(c); return { vok: g.vok, praes: g.praes }; };
+  const gewMax = (c, k, v) => Math.max(0, Math.min(v, 100 - gewOf(c)[k === 'vok' ? 'praes' : 'vok'])); // zusammen höchstens 100 %
+  const gewTests = c => !!c.vocab || assessmentsOf(c.id, 'vokabel').length > 0;
+  const gewX = w => '×' + fmtNum(w, 1).replace(',0', '');
+  function gewSomiInfo(c, g) { // Balken und Anteile; g = { vok, praes } (beim Schieben noch nicht gespeichert)
+    const v = gewTests(c) ? g.vok : 0, p = g.praes;
+    const bar = (l, parts) => `<div class="gw-ex"><span>${l}</span><div class="gw-bar">${parts.filter(x => x[2] > 0).map(([k, n, w]) => `<i class="gw-${k}" style="flex:${w}" title="${n} ${w} %">${w >= 10 ? w + ' %' : ''}</i>`).join('')}</div></div>`;
+    const m = ['m', 'mündlich'], t = ['v', 'Tests'], pr = ['p', 'Präsentation'];
+    return `<div class="gw-leg"><span><i class="gw-m"></i>mündlich</span>${gewTests(c) ? '<span><i class="gw-v"></i>Tests</span>' : ''}<span><i class="gw-p"></i>Präsentation</span></div>
+      ${bar('Kind mit Präsentation', [[...m, 100 - v - p], [...t, v], [...pr, p]])}${bar('Kind ohne Präsentation', [[...m, 100 - v], [...t, v]])}`;
+  }
+  function viewGewichtung(c) {
+    const g = gewOf(c), tc = termCfg(), term = currentTerm(levelOf(c));
+    const schr = assessmentsOf(c.id, 'schriftlich', tc.start, tc.end), wAll = sum(schr.map(weightOf));
+    const slider = (k, l, v, hint) => `<label class="gw-row"><span class="gw-l">${l}<small>${hint}</small></span><output data-gwout="${k}">${v} %</output><input type="range" min="0" max="100" step="5" value="${v}" data-change="gewSomi" data-k="${k}" aria-label="Anteil ${l} an der SoMi-Note in Prozent"></label>`;
+    const rows = entryStudents(c.id).map(s => ({ s, r: applyPrior(calcRaw(s, c, term.from, term.to), s, c, term) }));
+    const hp = rows.some(x => x.r.pCount), ht = gewTests(c);
+    const num = (v, n) => `<td class="num">${v != null ? avgText(v, 2, c) : '–'}${n ? `<small class="sub">${n}</small>` : ''}</td>`;
+    return `<section class="panel"><div class="section-head tight"><h3>SoMi-Note</h3><button type="button" class="link" data-action="gewReset">Standard</button></div>
+        <p class="muted small">Gilt nur für diesen Kurs. Tests und Präsentation einstellen, mündlich ist der Rest. Hat ein Kind keine Präsentation gehalten, geht der Anteil an mündlich – 0 % heißt: zählt nicht.</p>
+        ${ht ? slider('vok', 'Tests', g.vok, 'Vokabeltests und irregular verbs') : ''}
+        ${slider('praes', 'Präsentation', g.praes, 'nur bei Kindern, die eine gehalten haben')}
+        <div class="gw-row"><span class="gw-l">Mündlich<small>der Rest</small></span><output data-gwout="muendl">${100 - (ht ? g.vok : 0) - g.praes} %</output></div>
+        <div id="gw-info">${gewSomiInfo(c, g)}</div></section>
+      <section class="panel"><h3>Schriftliche Note</h3>
+        ${schr.length ? `<p class="muted small">×1 ist normal, ×2 zählt doppelt. Rechts steht der Anteil an der schriftlichen Note, wenn alle Arbeiten mitgeschrieben sind.</p>${schr.map(a => `<label class="gw-row"><span class="gw-l">${esc(a.title)}<small>${fmtISO(a.date, true)}${a.art === 'muendlich' ? ' · Mündliche Prüfung' : ''}</small></span><output data-gwa="${a.id}">${gewX(weightOf(a))} · ${pctT(weightOf(a) / wAll)}</output><input type="range" min="0.5" max="3" step="0.5" value="${weightOf(a)}" data-change="gewArbeit" data-aid="${a.id}" aria-label="Gewicht von ${esc(a.title)}"></label>`).join('')}` : '<p class="muted small">In diesem Schuljahr gibt es noch keine Klassenarbeiten/Klausuren.</p>'}</section>
+      ${rows.length ? `<h2 class="sub-h">So wirkt es sich aus – ${term.label}</h2>
+      <div class="table-wrap"><table class="ov zt"><thead><tr><th>Name</th><th class="num">Mündlich Ø</th>${ht ? '<th class="num">Tests Ø</th>' : ''}${hp ? '<th class="num">Präs. Ø</th>' : ''}<th class="num">SoMi</th><th class="num">Schriftl.</th></tr></thead>
+      <tbody>${rows.map(({ s, r }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0"><td>${esc(s.name)}</td>${num(r.mAvg, r.mShare ? pctT(r.mShare) : '')}${ht ? num(r.vAvg, r.vCount ? pctT(r.vShare) : '') : ''}${hp ? num(r.pAvg, r.pCount ? pctT(r.pShare) : '') : ''}${num(r.somi, r.priorShare && r.priorSomi != null ? `mit SoMi Vorgänger (${pctT(r.priorShare)})` : '')}${num(r.schr)}</tr>`).join('')}</tbody></table></div>
+      <p class="muted small">Von Hand eingetragene Zeugnis- und Quartalsnoten bleiben unverändert, nur die Vorschläge rechnen neu.</p>` : ''}`;
+  }
+  document.addEventListener('input', e => { // beim Schieben sofort anzeigen, gespeichert wird beim Loslassen
+    const el = e.target;
+    if (!S.data || !el.matches || !el.matches('input[type=range][data-change^=gew]')) return;
+    const c = curCls(); if (!c) return;
+    if (el.dataset.k) {
+      const k = el.dataset.k, v = gewMax(c, k, +el.value), g = Object.assign(gewNur(c), { [k]: v });
+      el.value = v;
+      document.querySelector(`[data-gwout="${k}"]`).textContent = `${v} %`;
+      document.querySelector('[data-gwout="muendl"]').textContent = `${100 - (gewTests(c) ? g.vok : 0) - g.praes} %`;
+      document.getElementById('gw-info').innerHTML = gewSomiInfo(c, g);
+    } else {
+      const all = [...document.querySelectorAll('[data-change="gewArbeit"]')], w = sum(all.map(x => +x.value));
+      for (const x of all) document.querySelector(`[data-gwa="${x.dataset.aid}"]`).textContent = `${gewX(+x.value)} · ${pctT(+x.value / w)}`;
+    }
+  });
+
   /* ---------- Zeugnis & Blaue Briefe ---------- */
   function termSelect(c) {
     return `<label class="sel"><span class="sr">Zeitraum</span><select data-change="setZTerm">${termsFor(levelOf(c)).map(t => `<option value="${t.key}" ${t.key === S.zTerm ? 'selected' : ''}>${t.label} (${fmtISO(t.from)}–${fmtISO(t.to)})</option>`).join('')}</select></label>`;
@@ -4471,14 +4559,14 @@
     const rows = students.map(s => ({ s, r: calc(s, t, c) }));
     const pt = priorTerm(c, t), psh = pt ? priorShare(c, pt) : 0;
     const prInfo = pt ? ` <strong>Kurs übernommen am ${fmtISO(takeoverOf(c), true)}:</strong> SoMi des Vorgängers zählt ${Math.round(psh * 100)} % der SoMi${pt !== t ? ` im ${pt.label}` : ''} (Schulwochen ohne Ferien), Arbeiten des Vorgängers zählen wie eigene.${sii ? ' Volle Quartale des Vorgängers als SoMi-Quartalsnote eintragen.' : ''}` : '';
-    html += `<p class="muted small range-info">${isSII(c) ? 'Oberstufe: Zeugnis in Punkten. ' : `Sek I: Noten mit Tendenz (1,7 = 2+ · 2,0 = 2 · 2,3 = 2-), Ganzjahresnote – ${t.year ? 'Jahreszeugnis aus allen Noten des Schuljahres' : 'Halbjahreszeugnis = Zwischenstand'}. `}Gewichtung: schriftlich 50 % · SoMi 50 %${c.vocab ? ' (SoMi: Tests 15 %, mündlich 85 %)' : ''}${t.parts ? ' · SoMi = Schnitt der beiden Quartale (eingetragene SoMi-Quartalsnoten gehen vor, Stern *)' : ''}${t.quarter && sii ? ' · SoMi = eingetragene SoMi-Quartalsnote (*), sonst berechnet' : ''}.${prInfo} Zeile antippen zum Korrigieren.</p>
+    html += `<p class="muted small range-info">${isSII(c) ? 'Oberstufe: Zeugnis in Punkten. ' : `Sek I: Noten mit Tendenz (1,7 = 2+ · 2,0 = 2 · 2,3 = 2-), Ganzjahresnote – ${t.year ? 'Jahreszeugnis aus allen Noten des Schuljahres' : 'Halbjahreszeugnis = Zwischenstand'}. `}Gewichtung: schriftlich 50 % · SoMi 50 %${c.vocab || hasPraes(c, t.from, t.to) ? ` (SoMi: ${gewText(c, hasPraes(c, t.from, t.to))})` : ''}${t.parts ? ' · SoMi = Schnitt der beiden Quartale (eingetragene SoMi-Quartalsnoten gehen vor, Stern *)' : ''}${t.quarter && sii ? ' · SoMi = eingetragene SoMi-Quartalsnote (*), sonst berechnet' : ''}.${prInfo} Zeile antippen zum Korrigieren.</p>
       ${kidBar(students, false)}
       <div class="table-wrap"><table class="ov zt">
       <thead><tr><th>Name</th>${pt ? '<th class="num">SoMi Vorgänger</th>' : ''}<th class="num">SoMi</th><th class="num">Schriftl.</th><th class="num">Vorschlag</th><th class="num">Zeugnis</th><th>Korrektur</th><th>Begründung</th></tr></thead>
       <tbody>${rows.map(({ s, r }) => `<tr data-action="zOverride" data-sid="${s.id}" data-kid="${s.id}" tabindex="0" class="${r.override ? 'ovr' : ''}">
         <td>${esc(s.name)}</td>
         ${pt ? (() => { const p = priorSomiOf(c, s); return `<td class="num"><button type="button" class="res-chip ${p ? valCls(p.value) : 'empty'}" data-action="zPriorSomi" data-sid="${s.id}" aria-label="SoMi des Vorgängers für ${esc(s.name)}">${p ? gradeText(c, p.value) : '+ Note'}</button></td>`; })() : ''}
-        <td class="num">${r.somi != null ? avgText(r.somi, 2, c) : '–'}${r.somiSet ? '*' : ''}${r.vCount ? `<small class="sub">Vok. ${Math.round(r.vShare * 100)} %</small>` : ''}${r.quarterSomi ? `<small class="sub">${r.quarterSomi.map((q, i) => q != null ? avgText(q, 1, c) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ')}</small>` : ''}</td>
+        <td class="num">${r.somi != null ? avgText(r.somi, 2, c) : '–'}${r.somiSet ? '*' : ''}${r.vCount || r.pCount ? `<small class="sub">${[r.vCount ? `Vok. ${pctT(r.vShare)}` : '', r.pCount ? `Präs. ${pctT(r.pShare)}` : ''].filter(Boolean).join(' · ')}</small>` : ''}${r.quarterSomi ? `<small class="sub">${r.quarterSomi.map((q, i) => q != null ? avgText(q, 1, c) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ')}</small>` : ''}</td>
         <td class="num">${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td>
         <td class="num"><span class="avg ${valCls(r.suggest)} light">${gradeText(c, r.suggest)}</span></td>
         <td class="num"><span class="avg ${valCls(r.final)}">${gradeText(c, r.final)}</span></td>
@@ -4501,7 +4589,8 @@
       title: `${s.name} · ${t.label}`,
       body: `<div class="calc">
           ${line('Mündlich Ø', r.mAvg, plural(r.mCount, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten'))}
-          ${c.vocab ? line('Vokabeltests Ø', r.vAvg, `${plural(r.vCount, 'Test', 'Tests')} · ${Math.round(r.vShare * 100)} % der SoMi`) : ''}
+          ${c.vocab ? line('Vokabeltests Ø', r.vAvg, `${plural(r.vCount, 'Test', 'Tests')} · ${pctT(r.vShare)} der SoMi`) : ''}
+          ${r.pCount ? line('Präsentation Ø', r.pAvg, `${plural(r.pCount, 'Präsentation', 'Präsentationen')} · ${pctT(r.pShare)} der SoMi`) : ''}
           ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % der SoMi · bis ${fmtISO(addDaysISO(takeoverOf(c), -1))}${r.ownSomi != null ? ` · eigene SoMi ${avgText(r.ownSomi, 2, c)}` : ''}`) : ''}
           ${line(t.parts ? 'SoMi (Schnitt der Quartale)' : r.somiSet ? 'SoMi (Quartalsnote eingetragen)' : 'SoMi', r.somi, r.quarterSomi ? r.quarterSomi.map((q, i) => q != null ? avgText(q, 2, c) + (r.quarterSet[i] ? '*' : '') : '–').join(' / ') + (r.quarterSet.some(Boolean) ? ' · * eingetragen' : '') : r.somiSet ? `berechnet ${r.somiCalc != null ? avgText(r.somiCalc, 2, c) : '–'}` : null)}
           ${line(r.weighted ? 'Schriftlich Ø (gewichtet)' : 'Schriftlich Ø', r.schr, plural(r.sCount, 'Arbeit', 'Arbeiten'))}
@@ -4558,15 +4647,16 @@
     if (!students.length) return emptyState('Keine Kinder in diesem Kurs', '', '', 'users');
     const unit = n => plural(n, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten');
     const rows = students.map(s => { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q); return { s, r, sug: snap(c, r.somi), set: somiQOf(c, s, q.key) }; });
-    const done = rows.filter(x => x.set).length;
-    return `<p class="muted small range-info">SoMi-Quartalsnote in Punkten für das ${q.label}. Vorschlag = Schnitt der mündlichen Noten${c.vocab ? ' und Vokabeltests' : ''} im Quartal. Eingetragene Noten zählen fürs Halbjahreszeugnis (SoMi = Schnitt der beiden Quartale) und werden mitsynchronisiert. Zeile antippen zum Eintragen · ${done} von ${students.length} eingetragen.</p>
+    const done = rows.filter(x => x.set).length, hp = hasPraes(c, q.from, q.to);
+    return `<p class="muted small range-info">SoMi-Quartalsnote in Punkten für das ${q.label}. Vorschlag = Schnitt der mündlichen Noten${c.vocab ? ', Vokabeltests' : ''} und Präsentationen im Quartal, gewichtet (Reiter „Gewichtung“). Eingetragene Noten zählen fürs Halbjahreszeugnis (SoMi = Schnitt der beiden Quartale) und werden mitsynchronisiert. Zeile antippen zum Eintragen · ${done} von ${students.length} eingetragen.</p>
       ${kidBar(students, false)}
       <div class="table-wrap"><table class="ov zt">
-      <thead><tr><th>Name</th><th class="num">Mündlich Ø</th>${c.vocab ? '<th class="num">Vok. Ø</th>' : ''}<th class="num">Vorschlag</th><th class="num">Quartalsnote SoMi</th><th>Bemerkung</th></tr></thead>
+      <thead><tr><th>Name</th><th class="num">Mündlich Ø</th>${c.vocab ? '<th class="num">Vok. Ø</th>' : ''}${hp ? '<th class="num">Präs. Ø</th>' : ''}<th class="num">Vorschlag</th><th class="num">Quartalsnote SoMi</th><th>Bemerkung</th></tr></thead>
       <tbody>${rows.map(({ s, r, sug, set }) => `<tr data-action="zSomiQ" data-sid="${s.id}" data-kid="${s.id}" tabindex="0" class="${set ? 'ovr' : ''}">
         <td>${esc(s.name)}</td>
         <td class="num">${r.mAvg != null ? avgText(r.mAvg, 2, c) : '–'}<small class="sub">${unit(r.mCount)}</small></td>
         ${c.vocab ? `<td class="num">${r.vAvg != null ? avgText(r.vAvg, 2, c) : '–'}</td>` : ''}
+        ${hp ? `<td class="num">${r.pAvg != null ? avgText(r.pAvg, 2, c) : '–'}</td>` : ''}
         <td class="num"><span class="avg ${valCls(sug)} light">${gradeText(c, sug)}</span></td>
         <td class="num">${set ? `<span class="avg ${valCls(set.value)}">${gradeText(c, set.value)}</span>` : '<span class="muted">offen</span>'}</td>
         <td class="reason">${set ? esc(set.reason || '') : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -4586,6 +4676,7 @@
       body: `<div class="calc">
           ${line('Mündlich Ø', r.mAvg, plural(r.mCount, S.data.settings.weighting === 'woche' ? 'Woche' : 'Note', S.data.settings.weighting === 'woche' ? 'Wochen' : 'Noten'))}
           ${c.vocab ? line('Vokabeltests Ø', r.vAvg, plural(r.vCount, 'Test', 'Tests')) : ''}
+          ${r.pCount ? line('Präsentation Ø', r.pAvg, plural(r.pCount, 'Präsentation', 'Präsentationen')) : ''}
           ${r.priorShare ? line('SoMi Vorgänger', r.priorSomi, `${Math.round(r.priorShare * 100)} % · Kurs übernommen am ${fmtISO(takeoverOf(c))}${r.priorSomi == null ? ' · unter Zeugnisnoten eintragen' : ''}`) : ''}
           <div class="calc-row big"><span>Vorschlag</span><strong>${gradeText(c, sug)}</strong></div>
         </div>
@@ -4616,8 +4707,8 @@
   }
   function exportSomiQ() {
     const c = ensureClass(), q = termsFor(levelOf(c)).find(x => x.key === S.sqTerm);
-    const out = [['Kurs', 'Fach', 'Quartal', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'Vorschlag (P.)', 'Quartalsnote SoMi (P.)', 'Bemerkung']];
-    for (const s of studentsOf(c.id)) { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
+    const out = [['Kurs', 'Fach', 'Quartal', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'Präsentation Ø', 'Vorschlag (P.)', 'Quartalsnote SoMi (P.)', 'Bemerkung']];
+    for (const s of studentsOf(c.id)) { const r = applyPrior(calcRaw(s, c, q.from, q.to), s, c, q), set = somiQOf(c, s, q.key); out.push([c.name, c.subject || '', q.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.pAvg != null ? avgNum(r.pAvg, 2, c) : '', r.somi != null ? String(toPoints(r.somi)) : '', set ? String(toPoints(set.value)) : '', set?.reason || '']); }
     downloadCSV(`Notenheft_${safeName(c.name)}_${safeName(c.subject || '')}_SoMi_${q.key}.csv`, out);
   }
   function viewWarn(c) {
@@ -4704,13 +4795,13 @@
     const s = S.data.students[sid], c = S.data.classes[s.classId];
     const terms = termsFor(levelOf(c));
     const obs = live(S.data.obs).filter(o => o.studentId === sid).sort((a, b) => a.date.localeCompare(b.date));
-    const results = assessmentsOf(c.id).map(a => ({ a, r: resultOf(a.id, sid) })).filter(x => x.r);
+    const results = assessmentsOf(c.id).map(a => ({ a, r: resultOf(a.id, sid) })).filter(x => x.r), hp = results.some(x => isPraes(x.a) && x.r.value != null);
     const html = `<p class="pd-sub"><strong>${esc(s.name)}</strong> · ${esc(clsLabel(c))} · Schuljahr ${termCfg().sy}/${String(termCfg().sy + 1).slice(2)}</p>
-      <table class="pt"><thead><tr><th>Zeitraum</th><th>Mündlich Ø</th>${c.vocab ? '<th>Vokabeln Ø</th>' : ''}<th>SoMi</th><th>Schriftlich Ø</th><th>Zeugnis/Stand</th></tr></thead><tbody>
-      ${terms.map(t => { const r = calc(s, t, c); return `<tr class="${t.zeugnis ? 'z' : ''}"><td>${t.label}</td><td>${r.mAvg != null ? avgText(r.mAvg, 2, c) : '–'}</td>${c.vocab ? `<td>${r.vAvg != null ? avgText(r.vAvg, 2, c) : '–'}</td>` : ''}<td>${r.somi != null ? avgText(r.somi, 2, c) : '–'}</td><td>${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td><td><strong>${gradeText(c, r.final)}</strong>${r.override ? ' (korrigiert)' : ''}</td></tr>`; }).join('')}
+      <table class="pt"><thead><tr><th>Zeitraum</th><th>Mündlich Ø</th>${c.vocab ? '<th>Vokabeln Ø</th>' : ''}${hp ? '<th>Präsentation Ø</th>' : ''}<th>SoMi</th><th>Schriftlich Ø</th><th>Zeugnis/Stand</th></tr></thead><tbody>
+      ${terms.map(t => { const r = calc(s, t, c); return `<tr class="${t.zeugnis ? 'z' : ''}"><td>${t.label}</td><td>${r.mAvg != null ? avgText(r.mAvg, 2, c) : '–'}</td>${c.vocab ? `<td>${r.vAvg != null ? avgText(r.vAvg, 2, c) : '–'}</td>` : ''}${hp ? `<td>${r.pAvg != null ? avgText(r.pAvg, 2, c) : '–'}</td>` : ''}<td>${r.somi != null ? avgText(r.somi, 2, c) : '–'}</td><td>${r.schr != null ? avgText(r.schr, 2, c) : '–'}</td><td><strong>${gradeText(c, r.final)}</strong>${r.override ? ' (korrigiert)' : ''}</td></tr>`; }).join('')}
       </tbody></table>
       <h2>Entwicklung im Schuljahr</h2><div class="pd-chart">${studentChartSVG(s, c, 680, 'sj')}</div>
-      ${results.length ? `<h2>Tests &amp; Arbeiten</h2><table class="pt"><tbody>${results.map(({ a, r }) => `<tr><td>${fmtISO(a.date, true)}</td><td>${esc(a.title)}</td><td>${r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} – ${esc(r.label)}` : esc(r.label)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${results.length ? `<h2>Tests, Arbeiten${hp ? ' &amp; Präsentationen' : ''}</h2><table class="pt"><tbody>${results.map(({ a, r }) => `<tr><td>${fmtISO(a.date, true)}</td><td>${esc(a.title)}</td><td>${r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} – ${esc(r.label)}` : esc(r.label)}</td></tr>`).join('')}</tbody></table>` : ''}
       <h2>Beobachtungen</h2>${obs.length ? `<ul>${obs.map(o => `<li><b>${fmtISO(o.date, true)}:</b> ${esc(o.text)}</li>`).join('')}</ul>` : '<p>–</p>'}
       <h2>Gesprächsnotizen</h2><div class="pd-lines"></div>`;
     printDoc('Elternsprechtag', html);
@@ -4733,8 +4824,8 @@
   }
   function exportZeugnis() {
     const c = ensureClass(); const t = termsFor(levelOf(c)).find(x => x.key === S.zTerm);
-    const out = [['Kurs', 'Fach', 'Zeitraum', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'SoMi', 'Schriftlich Ø', 'Gesamt', 'Vorschlag', 'Zeugnis', 'Korrektur', 'Begründung']];
-    for (const { s, r } of zeugnisRows(c, t)) out.push([c.name, c.subject || '', t.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.somi != null ? avgNum(r.somi, 2, c) : '', r.schr != null ? avgNum(r.schr, 2, c) : '', r.total != null ? avgNum(r.total, 2, c) : '', gradeText(c, r.suggest), gradeText(c, r.final), r.dir === 'up' ? 'nach oben' : r.dir === 'down' ? 'nach unten' : r.override ? 'manuell' : '', r.override?.reason || '']);
+    const out = [['Kurs', 'Fach', 'Zeitraum', 'Name', 'Mündlich Ø', 'Vokabeln Ø', 'Präsentation Ø', 'SoMi', 'Schriftlich Ø', 'Gesamt', 'Vorschlag', 'Zeugnis', 'Korrektur', 'Begründung']];
+    for (const { s, r } of zeugnisRows(c, t)) out.push([c.name, c.subject || '', t.label, s.name, r.mAvg != null ? avgNum(r.mAvg, 2, c) : '', r.vAvg != null ? avgNum(r.vAvg, 2, c) : '', r.pAvg != null ? avgNum(r.pAvg, 2, c) : '', r.somi != null ? avgNum(r.somi, 2, c) : '', r.schr != null ? avgNum(r.schr, 2, c) : '', r.total != null ? avgNum(r.total, 2, c) : '', gradeText(c, r.suggest), gradeText(c, r.final), r.dir === 'up' ? 'nach oben' : r.dir === 'down' ? 'nach unten' : r.override ? 'manuell' : '', r.override?.reason || '']);
     downloadCSV(`Notenheft_${safeName(c.name)}_${safeName(c.subject || '')}_Zeugnis_${t.key}.csv`, out);
   }
 
@@ -4761,7 +4852,7 @@
   }
 
   /* ---------- Kurse (Registerkarten) ---------- */
-  const CTABS = [['ueberblick', 'Überblick', 'chart'], ['muendlich', 'Mündlich', 'edit'], ['tests', 'Arbeiten/Klausuren', 'exam'], ['uebersicht', 'Noten', 'list'], ['zeugnis', 'Zeugnis', 'award'], ['bearbeiten', 'Kurs bearbeiten', 'gear']];
+  const CTABS = [['ueberblick', 'Überblick', 'chart'], ['muendlich', 'Mündlich', 'edit'], ['tests', 'Arbeiten/Klausuren', 'exam'], ['uebersicht', 'Noten', 'list'], ['zeugnis', 'Zeugnis', 'award'], ['gewichtung', 'Gewichtung', 'gear'], ['bearbeiten', 'Kurs bearbeiten', 'gear']];
   function courseRegister(activeId) {
     if (!activeId) return '';
     return `<div class="course-back"><button type="button" class="btn small ghost" data-action="openCourse" data-cid="">${icon('left')} Alle Kurse</button></div>`;
@@ -4839,6 +4930,7 @@
     else if (tab === 'tests') html += viewLeistungen();
     else if (tab === 'uebersicht') html += viewUebersicht();
     else if (tab === 'zeugnis') html += viewZeugnis();
+    else if (tab === 'gewichtung') html += viewGewichtung(c);
     else if (tab === 'bearbeiten') html += `<h2 class="sub-h">${icon('users')} Kinder</h2>` + courseStudents(c) + `<h2 class="sub-h">${icon('clock')} Stunden im Stundenplan</h2>` + courseSlots(c) + `<h2 class="sub-h">${icon('gear')} Einstellungen</h2>` + courseEdit(c);
     else html += courseOverview(c);
     return html;
@@ -4969,7 +5061,7 @@
         ${c.takeover ? `<p class="muted small">${takeoverOf(c) ? 'Arbeiten des Vorgängers unter Arbeiten/Klausuren mit „Vorgänger-Arbeit“ eintragen, seine SoMi-Noten unter Zeugnis in der Spalte „SoMi Vorgänger“. Die SoMi zählt anteilig nach Schulwochen ohne Ferien.' : 'Das Datum liegt nicht im laufenden Schuljahr und wirkt sich nicht aus.'}</p>` : ''}
         <label class="field"><span>Klassenarbeiten/Klausuren pro Halbjahr</span><select data-change="classExams"><option value="">automatisch (${examsRequired(c, 'HJ1')} im 1. / ${examsRequired(c, 'HJ2')} im 2. Halbjahr)</option>${[1, 2, 3, 4].map(n => `<option value="${n}" ${c.examsPerHj === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="check"><input type="checkbox" data-change="classNoOral" ${c.noOral ? 'checked' : ''}><span>Keine mündlichen Noten mehr eintragen (zählt nicht mehr bei fehlenden Noten und Erinnerungen)</span></label>
-        <label class="check"><input type="checkbox" data-change="classVocab" ${c.vocab ? 'checked' : ''}><span>Vokabeltests in diesem Kurs (zählen 15 % der SoMi-Note)</span></label>
+        <label class="check"><input type="checkbox" data-change="classVocab" ${c.vocab ? 'checked' : ''}><span>Vokabeltests in diesem Kurs (zählen ${gewOf(c).vok} % der SoMi-Note, änderbar im Reiter „Gewichtung“)</span></label>
         <div class="field"><span>Farbe</span><div class="swatches">${COLORS.map(col => `<button type="button" class="swatch ${col === c.color ? 'on' : ''}" style="--sw:${col}" data-action="setColor" data-color="${col}" aria-label="Farbe ${col}"></button>`).join('')}</div></div>
       </section>
       <section class="panel">
@@ -5495,7 +5587,7 @@
     if (r === 'noten') examNoten(ev);
   }
   // Leistung zur Prüfung: verknüpft oder gleicher Kurs, höchstens 7 Tage auseinander
-  const examAssessment = e => live(S.data.assessments).find(x => x.eventId === e.id) || live(S.data.assessments).find(x => x.classId === e.classId && x.type !== 'vokabel' && Math.abs(diffDays(x.date, e.date)) <= 7) || null;
+  const examAssessment = e => live(S.data.assessments).find(x => x.eventId === e.id) || live(S.data.assessments).find(x => x.classId === e.classId && x.type === 'schriftlich' && Math.abs(diffDays(x.date, e.date)) <= 7) || null;
   function examNoten(ev) {
     const a = examAssessment(ev);
     if (a) { S.view = 'kurse'; S.courseId = a.classId; S.classId = a.classId; S.courseTab = 'tests'; S.assessId = a.id; render(); }
@@ -6449,12 +6541,12 @@
     for (const c of cs) {
       const sts = studentsOf(c.id), zt = termsFor(levelOf(c)).filter(x => x.zeugnis);
       const [hf, ht] = rangeFor('hj');
-      const schr = assessmentsOf(c.id, 'schriftlich'), vok = assessmentsOf(c.id, 'vokabel');
+      const schr = assessmentsOf(c.id, 'schriftlich'), vok = assessmentsOf(c.id, 'vokabel'), praes = assessmentsOf(c.id, 'praesentation');
       const ents = entriesOf(c.id, tc.start, tc.end);
       const weeks = [...new Set(ents.map(e => weekKey(e.date)))].sort();
       const tk = takeoverOf(c);
       const head = [H('Name'), H('Ø mündlich'), H('Tendenz'), ...(tk ? [H('SoMi Vorgänger')] : []), ...zt.flatMap(z => [H(`SoMi ${z.short}`), H(`schriftl. ${z.short}`), H(`Vorschlag ${z.short}`), H(`Zeugnis ${z.short}`), H(`Begründung ${z.short}`)]),
-        ...schr.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...vok.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...weeks.map(w => H(`KW ${isoWeek(parseISO(w))}`))];
+        ...schr.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...vok.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...praes.map(a => H(`${a.title} (${fmtISO(a.date)})`)), ...weeks.map(w => H(`KW ${isoWeek(parseISO(w))}`))];
       const rows = [[{ v: `${clsLabel(c)} – ${levelLabel(c)} · ${plural(sts.length, 'Kind', 'Kinder')}${tk ? ` · übernommen am ${fmtISO(tk, true)}` : ''}`, s: 3 }], [], head];
       const zAvg = zt.map(() => []), mAvg = [];
       for (const st of sts) {
@@ -6464,12 +6556,12 @@
         if (tk) { const p = priorSomiOf(c, st); row.push(p ? gradeText(c, p.value) : ''); }
         zt.forEach((z, i) => { const r = calc(st, z, c); if (r.final != null) zAvg[i].push(r.final);
           row.push(N(r.somi), N(r.schr), r.suggest != null ? gradeText(c, r.suggest) : '', r.final != null ? gradeText(c, r.final) : '', r.override?.reason || ''); });
-        for (const a of [...schr, ...vok]) { const r = resultOf(a.id, st.id); row.push(!r ? '' : r.value == null ? 'fehlte' : gradeText(c, r.value)); }
+        for (const a of [...schr, ...vok, ...praes]) { const r = resultOf(a.id, st.id); row.push(!r ? '' : r.value == null ? 'fehlte' : gradeText(c, r.value)); }
         for (const w of weeks) { const es = se.filter(e => weekKey(e.date) === w); row.push(es.map(e => e.kind === 'note' ? e.grade : e.kind === 'fehlte' ? 'f' : '–').join(' ')); }
         rows.push(row);
       }
       rows.push([], [H('Kursschnitt'), N(mAvg.length ? mean(mAvg) : null), '', ...(tk ? [''] : []), ...zt.flatMap((z, i) => ['', '', '', zAvg[i].length ? gradeText(c, mean(zAvg[i])) : '', ''])]);
-      sheets.push({ name: `${c.name} ${c.subject || ''}`.trim(), rows, cols: [26, 11, 13, ...(tk ? [14] : []), ...zt.flatMap(() => [10, 11, 12, 11, 24]), ...schr.map(() => 16), ...vok.map(() => 14), ...weeks.map(() => 8)], freeze: 3 });
+      sheets.push({ name: `${c.name} ${c.subject || ''}`.trim(), rows, cols: [26, 11, 13, ...(tk ? [14] : []), ...zt.flatMap(() => [10, 11, 12, 11, 24]), ...schr.map(() => 16), ...vok.map(() => 14), ...praes.map(() => 14), ...weeks.map(() => 8)], freeze: 3 });
       over.push([c.name, c.subject || '', sts.length, N(mAvg.length ? mean(mAvg) : null), ...zt.slice(0, 2).map((z, i) => zAvg[i].length ? gradeText(c, mean(zAvg[i])) : ''), schr.length, vok.length]);
     }
     return [{ name: 'Übersicht', rows: over, cols: [14, 16, 8, 20, 16, 16, 18, 8] }, ...sheets];
@@ -6735,6 +6827,17 @@
       });
     },
     classLevel(v) { if (S.courseId) updateClass(S.courseId, { level: v }); },
+    gewSomi(v, el) {
+      const c = curCls(); if (!c) return;
+      const k = el.dataset.k;
+      updateClass(c.id, { gew: Object.assign(gewNur(c), { [k]: gewMax(c, k, +v) }) });
+      document.querySelector(`#app [data-change="gewSomi"][data-k="${k}"]`)?.focus({ preventScroll: true });
+    },
+    gewArbeit(v, el) {
+      const aid = el.dataset.aid;
+      commit(d => { d.assessments[aid] = Object.assign({}, d.assessments[aid], { weight: +v, updatedAt: now() }); });
+      document.querySelector(`#app [data-change="gewArbeit"][data-aid="${aid}"]`)?.focus({ preventScroll: true });
+    },
     classVocab(v, el) { if (S.courseId) updateClass(S.courseId, { vocab: el.checked }); },
     fehlPick(v, el) {
       const set = new Set(S.fehlPick || []);
@@ -6886,28 +6989,29 @@
       if (id) { S.assessId = id; render(); }
     },
     editAssess(d) { editAssessment(S.data.assessments[d.aid]); },
+    gewReset() { updateClass(S.classId, { gew: { ...GEW_STD } }); toast(`SoMi-Gewichtung: Tests ${GEW_STD.vok} %, Präsentation ${GEW_STD.praes} %`); },
     enableVocab() { updateClass(S.classId, { vocab: true }); toast('Vokabeltests eingeschaltet'); },
     vMode(d) { S.vMode = d.m; render(); },
     vocabGo(d) { S.vMode = 'karte'; S.vIdx = Math.max(0, +d.i || 0); S.vHalf = false; render(); },
     resAbsent(d) { // Liste: „fehlte“ direkt; nochmal tippen nimmt es zurück
       const a = S.data.assessments[d.aid], r = resultOf(d.aid, d.sid); if (!a) return;
       if (r && r.value == null) commit(dd => { dd.results[a.id + '|' + d.sid] = { id: a.id + '|' + d.sid, deleted: true, updatedAt: now() }; nsTodoSync(dd, dd.assessments[a.id]); });
-      else { setAbsent(a, d.sid); toast(`${S.data.students[d.sid]?.name || ''}: ${a.type === 'vokabel' ? 'fehlte' : 'nicht mitgeschrieben'}`); }
+      else { setAbsent(a, d.sid); toast(`${S.data.students[d.sid]?.name || ''}: ${a.type === 'vokabel' ? 'fehlte' : absentWord(a)}`); }
       afterListEntry(d.sid);
     },
     cardRes(d) { cardResSave(d.l); },
     kaMode(d) { S.kaMode = d.m === 'karte' ? 'karte' : 'liste'; S.kidQ = ''; saveUI(); render(); },
-    kaGo(d) { const a = S.data.assessments[S.assessId]; if (!a) return; S.vIdx = Math.max(0, Math.min(+d.i || 0, entryStudents(a.classId).length)); render(); },
+    kaGo(d) { const a = S.data.assessments[S.assessId]; if (!a) return; S.vIdx = Math.max(0, Math.min(+d.i || 0, assessStudents(a).length)); render(); },
     cardResAbsent() { cardResSave(null); },
     vocabPts(d) { S.vHalf = false; vocabSave(+d.p); },
     gramPts(d) { vocabSave(+d.p); },
     vocabHalf() { S.vHalf = !S.vHalf; render(); },
     vocabAbsent() {
-      const a = S.data.assessments[S.assessId]; const s = entryStudents(a.classId)[S.vIdx || 0]; if (!s) return;
+      const a = S.data.assessments[S.assessId]; const s = assessStudents(a)[S.vIdx || 0]; if (!s) return;
       setResult(a, s.id, { points: null, label: 'fehlte', value: null }); S.vHalf = false; afterKidEntry(true);
     },
     vocabClear() {
-      const a = S.data.assessments[S.assessId]; const s = entryStudents(a.classId)[S.vIdx || 0]; if (!s) return;
+      const a = S.data.assessments[S.assessId]; const s = assessStudents(a)[S.vIdx || 0]; if (!s) return;
       commit(dd => { dd.results[a.id + '|' + s.id] = { id: a.id + '|' + s.id, deleted: true, updatedAt: now() }; });
     },
     pickGrade(d) { pickGrade(S.data.assessments[d.aid], S.data.students[d.sid]); },
@@ -7006,10 +7110,10 @@
     },
     nameSort(d) {
       // Kind behalten, das gerade dran ist
-      const keepV = S.assessId && S.data.assessments[S.assessId] ? entryStudents(S.data.assessments[S.assessId].classId)[S.vIdx || 0] : null;
+      const keepA = S.assessId && S.data.assessments[S.assessId], keepV = keepA && !keepA.deleted ? assessStudents(keepA)[S.vIdx || 0] : null;
       const keepC = cardList()[S.cardIdx];
       S.nameSort = d.k; saveUI();
-      if (keepV) S.vIdx = Math.max(0, entryStudents(keepV.classId).findIndex(s => s.id === keepV.id));
+      if (keepV) S.vIdx = Math.max(0, assessStudents(keepA).findIndex(s => s.id === keepV.id));
       if (keepC) S.cardIdx = Math.max(0, cardList().findIndex(s => s.id === keepC.id));
       render();
     },
@@ -7211,8 +7315,8 @@
         const list = entryStudents(S.classId), i = list.findIndex(x => x.id === S.rSel.sid), nx = list[i + (e.key === 'ArrowDown' ? 1 : -1)];
         if (nx) { S.rSel = { sid: nx.id, date: S.rSel.date }; render(); }
       }
-    } else if (S.view === 'kurse' && S.assessId && S.kaMode === 'karte' && S.data.assessments[S.assessId]?.type === 'schriftlich') {
-      const n = entryStudents(S.data.assessments[S.assessId].classId).length;
+    } else if (S.view === 'kurse' && S.assessId && S.kaMode === 'karte' && ['schriftlich', 'praesentation'].includes(S.data.assessments[S.assessId]?.type)) {
+      const n = assessStudents(S.data.assessments[S.assessId]).length;
       if (e.key === 'ArrowRight' && (S.vIdx || 0) < n) { S.vIdx = (S.vIdx || 0) + 1; render(); }
       else if (e.key === 'ArrowLeft' && (S.vIdx || 0) > 0) { S.vIdx = (S.vIdx || 0) - 1; render(); }
       else if (e.key === 'f' || e.key === 'F') cardResSave(null);

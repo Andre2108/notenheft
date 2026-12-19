@@ -1,6 +1,12 @@
-# Notenheft 7.7.0 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.8.0 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.8 – Gewichtung, Präsentationen, mündliche Einzelnoten
+
+- **Kurs → Noten:** „SoMi-Noten aufklappen“ zeigt auch jede mündliche Note (Spalte je Woche), dazu Präsentationen und unter der SoMi-Note den Rechenweg (z. B. „85 % × 2,33 + 15 % × 1,00“).
+- **Präsentationen (SoMi):** Kurs → Arbeiten/Klausuren → „Präsentation“. Beim Anlegen die Kinder auswählen; nur bei ihnen zählt sie. Bei allen anderen geht der Anteil an mündlich.
+- **Neuer Reiter „Gewichtung“** je Kurs: Schieberegler für Tests und Präsentation (mündlich = Rest) und für das Gewicht jeder Klassenarbeit/Klausur, darunter die Auswirkung je Kind. Standard: Tests 15 % wie bisher, Präsentation 20 %.
 
 ## Neu in Version 7.7 – Gemeinsamer Kalender, Teilausfälle, Erinnerungen, Wiedervorlage
 
