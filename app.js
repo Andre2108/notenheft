@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.10.0';
+  const APP_VERSION = '7.10.1';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -291,7 +291,9 @@
   const adoptData = () => { const n = migrateNames(S.data); hydrateNames(); return n; };
   const missingNames = () => live(S.data.students).filter(st => !(S.device.names || {})[st.id]).length;
   const hasLocalName = st => !!(S.device.names || {})[st.id];
-  const shortKidName = r => `${r.first} ${r.last ? r.last[0] + '.' : ''}`.trim(); // „Vorname N.“
+  const fullKidName = r => `${r.first} ${r.last}`.trim().slice(0, 80);
+  // Kinder mit abgekürztem Nachnamen („Anna M.“), solange die Kürzel-Tabelle auf diesem Gerät noch nicht gelesen wurde
+  const kurzeNamen = () => S.device.kzVoll ? 0 : live(S.data.students).filter(s => s.km && /\s\p{L}\.$/u.test((S.device.names || {})[s.id] || '')).length;
 
   const live = obj => Object.values(obj || {}).filter(x => !x.deleted);
   const classesSorted = () => live(S.data.classes).sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.subject || '', b.subject || ''));
@@ -2248,6 +2250,7 @@
     if (miss) row(String(miss), 'o', `Mündliche Noten KW ${isoWeek(parseISO(ws))}`, `fehlen in ${stat.filter(x => x.miss).map(x => esc(clsLabel(x.c))).join(', ')}`, 'Eintragen', 'startNoten', '', miss === 1 ? 'Note' : 'Noten');
     const fehl = missingOverview().filter(r => r.ws < ws);
     if (fehl.length) row(String(fehl.length), 'o', 'Ältere Noten fehlen', `${plural(fehl.length, 'Kurswoche', 'Kurswochen')} aus früheren Wochen`, 'Ansehen', 'goto', 'data-view="fehlend"', fehl.length === 1 ? 'Woche' : 'Wochen');
+    if (missingNames() || kurzeNamen()) row('Aa', 'i', missingNames() ? `${missingNames()} Namen fehlen` : 'Volle Nachnamen anzeigen', 'Einmal die Kürzel-Tabelle auswählen – gelesen wird nur auf diesem Gerät', 'Auswählen', 'kzWaehlen');
     const kzn = kmKzOffen();
     if (kzn.length) row('Kz', 'i', kzn.length === 1 ? 'Kürzel geändert' : `${kzn.length} Kürzel geändert`, kzn.slice(0, 8).map(s => `${hasLocalName(s) ? esc(s.name) + ': ' : ''}${esc(s.kmNeu.alt)} → ${esc(s.km)} (${esc(S.data.classes[s.classId].name)})`).join(' · ') + (kzn.length > 8 ? ' …' : ''), 'OK', 'kmKzOk');
     for (const x of kmAbgl().slice(0, 4)) row(String(x.rows.length), 'r', `${abglText(x)}: ${esc(x.main.titel)}`, `${esc(clsLabel(x.c))} · im Klausurmanager korrigiert${x.rows.some(r => r.art === 'nt' || r.e.ns || r.e.war) ? ' · Nachschrift?' : ''}`, 'Prüfen', 'kmAbgl', `data-id="${esc(x.id)}"`, x.rows.length === 1 ? 'Note' : 'Noten');
@@ -4710,16 +4713,13 @@
         if (s) used.add(s.id);
         return Object.assign({}, r, { s });
       });
-      // Neue Kinder (und vorhandene, deren Name auf diesem Gerät fehlt) heißen „Vorname N.“, bei Doppelungen im Kurs mit vollem Nachnamen
-      const brauchtName = r => !r.s || !hasLocalName(r.s);
-      const cnt = {};
-      for (const k of [...sts.filter(hasLocalName).map(s => normName(s.name)), ...out.filter(brauchtName).map(r => normName(shortKidName(r)))]) cnt[k] = (cnt[k] || 0) + 1;
-      for (const r of out) if (brauchtName(r)) r.name = (cnt[normName(shortKidName(r))] > 1 ? `${r.first} ${r.last}`.trim() : shortKidName(r)).slice(0, 80);
+      // Immer mit vollem Nachnamen; ein abgekürzter Name („Anna M.“) wird ergänzt
+      for (const r of out) if (!r.s || fullKidName(r) !== (S.device.names || {})[r.s.id]) r.name = fullKidName(r);
       return { out, rest: sts.filter(s => !used.has(s.id)).length };
     };
     const preview = sheet => {
       const { out, rest } = plan(sheet);
-      return `<div class="imp-list">${out.map(r => `<div class="imp-row"><span class="imp-name">${esc(r.name || r.s.name)}</span><span class="res-chip none">${esc(r.km)}</span><span class="muted small">${r.s ? (r.name ? 'vorhanden – Name ergänzt' : r.s.km === r.km ? 'schon da' : r.s.km ? `Kürzel geändert (bisher ${esc(r.s.km)})` : 'vorhanden – Kürzel ergänzt') : 'neu'}</span></div>`).join('')}</div>
+      return `<div class="imp-list">${out.map(r => `<div class="imp-row"><span class="imp-name">${esc(r.name || r.s.name)}</span><span class="res-chip none">${esc(r.km)}</span><span class="muted small">${r.s ? (r.s.km && r.s.km !== r.km ? `Kürzel geändert (bisher ${esc(r.s.km)})` : r.name ? 'vorhanden – Name ergänzt' : r.s.km === r.km ? 'schon da' : 'vorhanden – Kürzel ergänzt') : 'neu'}</span></div>`).join('')}</div>
         <p class="muted small">${plural(out.filter(r => r.s).length, 'Kind', 'Kinder')} erkannt, ${plural(out.filter(r => !r.s).length, 'Kind', 'Kinder')} neu.${rest ? ` ${plural(rest, 'Kind', 'Kinder')} im Kurs ${rest === 1 ? 'steht' : 'stehen'} nicht in diesem Blatt und ${rest === 1 ? 'bleibt' : 'bleiben'} unverändert.` : ''}</p>`;
     };
     const res = await openModal({
@@ -4737,7 +4737,7 @@
       res.forEach((r, i) => {
         const pos = i + 1;
         if (r.s) {
-          if (r.name && !nm[r.s.id]) { nm[r.s.id] = r.name; benannt++; }
+          if (r.name) { nm[r.s.id] = r.name; benannt++; }
           const old = d.students[r.s.id];
           if (old.km !== r.km || old.pos !== pos) { if (old.km !== r.km) upd++; else moved++; d.students[r.s.id] = Object.assign({}, old.km && old.km !== r.km ? kmKzNeu(old, r.km) : old, { km: r.km, pos, updatedAt: now() }); }
         } else { const id = uid(); nm[id] = r.name; d.students[id] = { id, classId: c.id, code: newCode(usedC), km: r.km, pos, updatedAt: now() }; add++; }
@@ -4748,10 +4748,10 @@
   }
   // Neues Gerät: Kinder sind per Sync da (nur Kürzel), die Namen fehlen. Alle Kurse auf einmal über „Kürzel (final)“ aus der Kürzel-Tabelle benennen.
   // Gelesen werden nur Vorname, Nachname und Kürzel; die Namen bleiben lokal auf diesem Gerät (S.device.names), nie im Sync.
-  async function namesFromKuerzel(file) {
+  async function namesFromKuerzel(file, { still = false } = {}) {
     if (!file || !S.data) return;
     let sheets;
-    try { sheets = await readXlsx(file); } catch (e) { return toast(e.message, { error: true }); }
+    try { sheets = await readXlsx(file); } catch (e) { if (!still) toast(e.message, { error: true }); return; }
     const tables = {};
     for (const name of Object.keys(sheets)) {
       const rows = sheetTable({ [name]: sheets[name] }, name, ['Vorname', 'Nachname', 'Kürzel'])
@@ -4759,26 +4759,70 @@
         .filter(r => r.km && (r.first || r.last));
       if (rows.length) tables[name] = new Map(rows.map(r => [r.km, r]));
     }
-    if (!Object.keys(tables).length) return toast('Keine Tabelle mit „Vorname“, „Nachname“ und „Kürzel (final)“ gefunden.', { error: true });
+    if (!Object.keys(tables).length) return still ? undefined : toast('Keine Tabelle mit „Vorname“, „Nachname“ und „Kürzel (final)“ gefunden.', { error: true });
     // Kürzel sind nur je Lerngruppe eindeutig (dasselbe Kürzel steht in anderen Blättern für andere Kinder) –
     // deshalb nur aus dem Blatt des Kurses benennen, nie tabellenweit.
     const nm = S.device.names || (S.device.names = {});
     let n = 0;
     const ohneBlatt = [];
     for (const c of classesSorted()) {
-      const sts = studentsOf(c.id);
-      if (!sts.some(s => !hasLocalName(s) && s.km)) continue;
+      const sts = studentsOf(c.id).filter(s => s.km);
+      if (!sts.length) continue;
       const bn = kursBlatt(c, Object.keys(tables)), blatt = bn ? tables[bn] : null;
-      if (!blatt) { ohneBlatt.push(clsLabel(c)); continue; }
-      const treffer = sts.filter(s => !hasLocalName(s) && s.km).map(s => ({ s, r: blatt.get(s.km) || null })).filter(x => x.r);
-      if (!treffer.length) continue;
-      const cnt = {};
-      for (const k of [...sts.filter(hasLocalName).map(s => normName(s.name)), ...treffer.map(x => normName(shortKidName(x.r)))]) cnt[k] = (cnt[k] || 0) + 1;
-      for (const { s, r } of treffer) { nm[s.id] = (cnt[normName(shortKidName(r))] > 1 ? `${r.first} ${r.last}`.trim() : shortKidName(r)).slice(0, 80); n++; }
+      if (!blatt) { if (sts.some(s => !hasLocalName(s))) ohneBlatt.push(clsLabel(c)); continue; }
+      for (const s of sts) {
+        const r = blatt.get(s.km), alt = nm[s.id];
+        if (!r || alt === fullKidName(r)) continue;
+        // Steht das Kürzel in der Tabelle inzwischen bei einem ganz anderen Namen (Tausch), bleibt der Name – sonst hingen die Noten am falschen Kind
+        if (alt && !matchStudent(r.first, r.last, [s]) && normName(alt).split(' ')[0] !== normName(r.first).split(' ')[0]) continue;
+        nm[s.id] = fullKidName(r); n++;
+      }
     }
-    hydrateNames(); render(); persistLocal();
+    S.device.kzVoll = true;
+    if (n) hydrateNames();
+    if (n || !still) render();
+    persistLocal();
     const rest = missingNames();
-    toast(`${plural(n, 'Name', 'Namen')} aus der Kürzel-Tabelle ergänzt${ohneBlatt.length ? ` · kein Tabellenblatt für ${ohneBlatt.join(', ')} (Kurs → Kinder → „Aus Kürzel-Tabelle übernehmen“)` : rest ? ` · ${rest} ohne passendes Kürzel` : ''}`, { ms: rest || ohneBlatt.length ? 9000 : 3200 });
+    if (still && !n) return;
+    toast(`${n ? `${plural(n, 'Name', 'Namen')} aus der Kürzel-Tabelle übernommen` : 'Alle Namen waren schon aktuell'}${ohneBlatt.length ? ` · kein Tabellenblatt für ${ohneBlatt.join(', ')} (Kurs → Kinder → „Aus Kürzel-Tabelle übernehmen“)` : rest ? ` · ${rest} ohne passendes Kürzel` : ''}`, { ms: rest || ohneBlatt.length ? 9000 : 3200 });
+  }
+  /* Am PC merkt sich Chrome die ausgewählte Kürzel-Tabelle (nur der Verweis auf die Datei, nur auf diesem Gerät). Beim Entsperren
+     und beim Zurückkehren liest das Notenheft sie neu, wenn sie sich geändert hat. Am iPhone wird die Datei einmal ausgewählt. */
+  const kzSpeicher = (modus, fn) => new Promise((ok, nein) => {
+    const o = indexedDB.open('notenheft-lokal', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('dateien');
+    o.onerror = () => nein(o.error);
+    o.onsuccess = () => { const tx = o.result.transaction('dateien', modus), r = fn(tx.objectStore('dateien')); tx.oncomplete = () => { o.result.close(); ok(r.result); }; tx.onerror = () => { o.result.close(); nein(tx.error); }; };
+  });
+  async function kzWaehlen() {
+    if (!window.showOpenFilePicker) {
+      const i = document.createElement('input'); i.type = 'file'; i.accept = '.xlsx';
+      i.onchange = () => namesFromKuerzel(i.files && i.files[0]);
+      return i.click();
+    }
+    let h;
+    try { [h] = await window.showOpenFilePicker({ id: 'kuerzel', types: [{ description: 'Kürzel-Tabelle', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] }); } catch { return; }
+    const f = await h.getFile();
+    await namesFromKuerzel(f);
+    if (!S.device.kzVoll) return;
+    S.device.kzStand = f.lastModified; persistLocal();
+    try { await kzSpeicher('readwrite', s => s.put(h, 'kuerzel')); } catch (e) { console.warn('Kürzel-Tabelle merken:', e); }
+  }
+  let kzLiest = false;
+  async function kzAutoLesen(fragen) {
+    if (kzLiest || !S.data || !window.showOpenFilePicker || !window.indexedDB) return;
+    kzLiest = true;
+    try {
+      const h = await kzSpeicher('readonly', s => s.get('kuerzel'));
+      if (!h) return;
+      let p = await h.queryPermission({ mode: 'read' });
+      if (p === 'prompt' && fragen && missingNames()) p = await h.requestPermission({ mode: 'read' });
+      if (p !== 'granted' || !S.data) return;
+      const f = await h.getFile();
+      if (f.lastModified === S.device.kzStand && !missingNames()) return;
+      await namesFromKuerzel(f, { still: true });
+      if (S.data) { S.device.kzStand = f.lastModified; persistLocal(); }
+    } catch (e) { console.warn('Kürzel-Tabelle lesen:', e); } finally { kzLiest = false; }
   }
   // Tabellenblatt eines Kurses: „Q2“ (Deutsch, GK) → „Q2-D-GK“, „05d“ → „5d“. Stufe/Klasse muss passen, bei mehreren entscheiden Fach und GK/LK.
   function kursBlatt(c, blaetter) {
@@ -5674,11 +5718,11 @@
         <p class="muted small">Online (GitHub) liegen nur zufällige Kürzel wie <strong>K7F3Q</strong>. Die Klarnamen bleiben auf jedem Gerät lokal und verschlüsselt. Schreib deshalb keine Klarnamen in Notizen oder To-dos.</p>
         ${missingNames() ? `<p class="warn-t"><strong>Auf diesem Gerät fehlen ${missingNames()} Namen.</strong> Am einfachsten: „Namen aus Kürzel-Tabelle“ und die Kürzel-Tabelle aus OneDrive wählen. Oder „Namensliste importieren“ mit dem Code vom anderen Gerät.</p>` : '<p class="ok-t small">Alle Namen sind auf diesem Gerät vorhanden.</p>'}
         <div class="btnrow">
-          <label class="btn ${missingNames() ? 'primary' : ''} file-btn">${icon('sheet')} Namen aus Kürzel-Tabelle<input type="file" accept=".xlsx" data-change="namesFromKuerzel"></label>
+          <button type="button" class="btn ${missingNames() || kurzeNamen() ? 'primary' : ''}" data-action="kzWaehlen">${icon('sheet')} Namen aus Kürzel-Tabelle</button>
           <button type="button" class="btn" data-action="makeNameList">${icon('key')} Namensliste für anderes Gerät</button>
           <button type="button" class="btn" data-action="importNameList">${icon('download')} Namensliste importieren</button>
         </div>
-        <p class="muted small">„Namen aus Kürzel-Tabelle“ liest nur Vorname, Nachname und „Kürzel (final)“ und benennt damit alle Kinder ohne Namen in allen Kursen. Die Namen bleiben auf diesem Gerät.</p>
+        <p class="muted small">„Namen aus Kürzel-Tabelle“ liest nur Vorname, Nachname und „Kürzel (final)“ und zeigt alle Kinder mit vollem Vor- und Nachnamen. Die Namen bleiben auf diesem Gerät. Am PC merkt sich das Notenheft die Datei und liest geänderte Namen beim Öffnen neu, wenn du Chrome das erlaubst („Bei jedem Besuch zulassen“).</p>
       </section>
       <section class="panel feature ${pk ? 'on' : ''}">
         <div class="feature-ic">${icon('face')}</div>
@@ -6689,6 +6733,7 @@
     const nd = dedupeEntries();
     if (nd) toast(`${plural(nd, 'doppelte Note', 'doppelte Noten')} am selben Tag bereinigt – jeweils die zuletzt eingetragene zählt.`, { ms: 6000 });
     syncNow();
+    kzAutoLesen(true);
   }
   async function makeSetupCode() {
     const blob = await Vault.encrypt({ gh: S.device.gh });
@@ -7540,6 +7585,7 @@
     pushOn() { pushEnable(); },
     kmAsk(d) { kmAskDialog(d.eid); },
     kmAbgl(d) { kmAbglDialog(d.id); },
+    kzWaehlen() { kzWaehlen(); },
     kmKzOk() { commit(d => { for (const s of kmKzOffen()) { const n = Object.assign({}, s, { updatedAt: now() }); delete n.kmNeu; d.students[s.id] = n; } }); },
     calHide(d) {
       const list = S.data.prefs?.calhide?.titles || CAL_HIDE_DEFAULT;
@@ -7757,6 +7803,7 @@
     if (m !== lastMinute) { lastMinute = m; if (['heute', 'woche'].includes(S.view) && !$('#modal-root').children.length) softRender(); }
   }, 15000);
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') kzAutoLesen(false);
     if (!S.data) return;
     if (document.hidden) {
       S.hiddenAt = now();
@@ -7789,5 +7836,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmStandCheck, kmStandMerge, kmAbgl, kmAbglAlle, kmAbglDialog, kmNsVerknuepfen, kmQuittung, setResult, resultOf, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmKzCheck, kmKzApply, kmKzOffen, kmKinder, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
+    kurzeNamen, emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmStandCheck, kmStandMerge, kmAbgl, kmAbglAlle, kmAbglDialog, kmNsVerknuepfen, kmQuittung, setResult, resultOf, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmKzCheck, kmKzApply, kmKzOffen, kmKinder, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();

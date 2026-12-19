@@ -1945,7 +1945,7 @@ body.ksearching .main { padding-bottom: 70vh; }
 .tw-bar[hidden] { display: none; }
 @media (min-width: 860px) {
   .main:has(.ov-wide), .main:has(.matrix) { max-width: none; }
-  .ov-noten.ov-wide td:first-child { white-space: nowrap; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+  .ov-noten.ov-wide td:first-child { white-space: nowrap; max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
   .tw-fix { scrollbar-width: none; }
   .tw-fix::-webkit-scrollbar { display: none; }
   .tw-fix thead { position: relative; z-index: 3; }
