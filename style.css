@@ -1647,6 +1647,16 @@ body { font-family: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "SF Pro 
 .cdark .subtabs { margin: 8px -14px 0; padding: 0 8px; gap: 2px; border-top: 1px solid var(--head-line); border-bottom: 0; }
 .cdark .subtabs button { background: none; box-shadow: none; border-radius: 0; color: var(--head-muted); font-size: 13px; padding: 11px 9px 10px; flex: 0 0 auto; }
 .cdark .subtabs button.on { background: none; color: var(--head-text); box-shadow: inset 0 -3px 0 #2dd4bf; }
+/* Kursreiter: „Noten eintragen“ (türkis, Stift) und „Noten ansehen“ (Liste) als beschriftete Gruppen */
+.cdark .subtabs { align-items: flex-end; }
+.stg { flex: 0 0 auto; display: flex; flex-direction: column; margin: 8px 4px 0; border-radius: 9px 9px 0 0; background: rgba(148, 163, 184, .13); }
+.stg > div { display: flex; }
+.stg-l { padding: 5px 10px 0; font-size: 11px; font-weight: 600; color: var(--head-muted); white-space: nowrap; }
+.stg.ein { background: rgba(45, 212, 191, .16); }
+.stg.ein .stg-l, .stg.ein button .i { color: #5eead4; }
+.cdark .subtabs .stg button { gap: 6px; padding-top: 6px; align-items: center; color: #e2e8f0; }
+.cdark .subtabs .stg button.on { color: #fff; }
+.cdark .subtabs .stg button .i { width: 15px; height: 15px; }
 @media (min-width: 860px) { .chead.cdark { margin-top: 8px; border-radius: 14px; } }
 
 /* Mündlich: dichte Liste, Noten 1–6 als Block, „…“ abgesetzt; Karte mit Ziffernreihe */

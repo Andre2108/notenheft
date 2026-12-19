@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.9.0';
+  const APP_VERSION = '7.9.1';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -5047,7 +5047,15 @@
   }
 
   /* ---------- Kurse (Registerkarten) ---------- */
-  const CTABS = [['ueberblick', 'Überblick', 'chart'], ['muendlich', 'Mündlich', 'edit'], ['tests', 'Arbeiten/Klausuren', 'exam'], ['uebersicht', 'Noten', 'list'], ['zeugnis', 'Zeugnis', 'award'], ['gewichtung', 'Gewichtung', 'gear'], ['bearbeiten', 'Kurs bearbeiten', 'gear']];
+  const CTABS = [['ueberblick', 'Überblick', 'chart'], ['muendlich', 'Mündlich', 'edit'], ['tests', 'Arbeiten/Klausuren', 'edit'], ['uebersicht', 'Notenübersicht', 'list'], ['zeugnis', 'Zeugnis', 'award'], ['gewichtung', 'Gewichtung', 'gear'], ['bearbeiten', 'Kurs bearbeiten', 'gear']];
+  // Reiter nach Zweck: Wo werden Noten eingetragen, wo nur angesehen?
+  const CTAB_GRP = { muendlich: 'ein', tests: 'ein', uebersicht: 'aus' };
+  function courseTabsHtml(tab) {
+    const btn = ([k, l, ic]) => `<button type="button" data-action="courseTab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${CTAB_GRP[k] ? icon(ic) : ''}${l}</button>`;
+    const grp = (g, l) => `<div class="stg ${g}" role="group" aria-label="${l}"><span class="stg-l" aria-hidden="true">${l}</span><div>${CTABS.filter(x => CTAB_GRP[x[0]] === g).map(btn).join('')}</div></div>`;
+    const one = k => btn(CTABS.find(x => x[0] === k));
+    return one('ueberblick') + grp('ein', 'Noten eintragen') + grp('aus', 'Noten ansehen') + one('zeugnis') + one('gewichtung');
+  }
   function courseRegister(activeId) {
     if (!activeId) return '';
     return `<div class="course-back"><button type="button" class="btn small ghost" data-action="openCourse" data-cid="">${icon('left')} Alle Kurse</button></div>`;
@@ -5119,7 +5127,7 @@
           <button type="button" class="icon-btn ${tab === 'bearbeiten' ? 'on' : ''}" data-action="courseTab" data-tab="bearbeiten" aria-label="Kurs bearbeiten" title="Kurs bearbeiten: Kinder, Stunden, Einstellungen">${icon('gear')}</button>
         </div>
         ${courseKpis(c)}
-        <div class="subtabs">${CTABS.filter(x => x[0] !== 'bearbeiten').map(([k, l]) => `<button type="button" data-action="courseTab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div class="subtabs">${courseTabsHtml(tab)}</div>
       </div>`;
     if (tab === 'muendlich') html += viewErfassen();
     else if (tab === 'tests') html += viewLeistungen();
