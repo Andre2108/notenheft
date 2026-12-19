@@ -1,6 +1,11 @@
-# Notenheft 7.9.2 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.10.0 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.10 – Geänderte Kürzel
+
+- **Automatisch erkannt:** Der PC vergleicht stündlich die Kürzel-Tabelle. Ändert sich dort ein Kürzel, bekommt das Kind hier das neue; Noten und Name bleiben. Eine kurze Nachricht steht im Cockpit, bis du „OK“ tippst.
+- **Aus Kürzel-Tabelle übernehmen** erkennt ein umbenanntes Kind am Namen wieder, statt es doppelt anzulegen.
 
 ## Neu in Version 7.9 – Abgleich mit dem Klausurmanager
 

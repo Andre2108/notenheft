@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.9.2';
+  const APP_VERSION = '7.10.0';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -2248,6 +2248,8 @@
     if (miss) row(String(miss), 'o', `Mündliche Noten KW ${isoWeek(parseISO(ws))}`, `fehlen in ${stat.filter(x => x.miss).map(x => esc(clsLabel(x.c))).join(', ')}`, 'Eintragen', 'startNoten', '', miss === 1 ? 'Note' : 'Noten');
     const fehl = missingOverview().filter(r => r.ws < ws);
     if (fehl.length) row(String(fehl.length), 'o', 'Ältere Noten fehlen', `${plural(fehl.length, 'Kurswoche', 'Kurswochen')} aus früheren Wochen`, 'Ansehen', 'goto', 'data-view="fehlend"', fehl.length === 1 ? 'Woche' : 'Wochen');
+    const kzn = kmKzOffen();
+    if (kzn.length) row('Kz', 'i', kzn.length === 1 ? 'Kürzel geändert' : `${kzn.length} Kürzel geändert`, kzn.slice(0, 8).map(s => `${hasLocalName(s) ? esc(s.name) + ': ' : ''}${esc(s.kmNeu.alt)} → ${esc(s.km)} (${esc(S.data.classes[s.classId].name)})`).join(' · ') + (kzn.length > 8 ? ' …' : ''), 'OK', 'kmKzOk');
     for (const x of kmAbgl().slice(0, 4)) row(String(x.rows.length), 'r', `${abglText(x)}: ${esc(x.main.titel)}`, `${esc(clsLabel(x.c))} · im Klausurmanager korrigiert${x.rows.some(r => r.art === 'nt' || r.e.ns || r.e.war) ? ' · Nachschrift?' : ''}`, 'Prüfen', 'kmAbgl', `data-id="${esc(x.id)}"`, x.rows.length === 1 ? 'Note' : 'Noten');
     for (const e of kmMissingResults().slice(0, 3)) row('KA', 'r', `Noten fehlen: ${esc(e.titel)}`, `${esc(e.kurs)} · seit ${esc(e.fertig)} fertig korrigiert`, 'Einfügen', 'kmAsk', `data-eid="${e.id}"`);
     const tds = todosHeute(t);
@@ -3918,7 +3920,7 @@
     const aid = 'km-' + p.id, stand = p.stand;
     const ex = S.data.assessments[aid];
     if (ex && ex.deleted && (ex.updatedAt || 0) >= stand) return { skipped: true, c, n: 0, missing: [] };
-    const byKm = new Map(studentsOf(c.id).filter(s => s.km).map(s => [s.km, s]));
+    const byKm = kmKinder(c.id);
     const missing = p.ergebnisse.filter(e => !byKm.has(e.k)).map(e => e.k);
     let n = 0;
     commit(d => {
@@ -3995,7 +3997,7 @@
           const got = await GH.get(Object.assign({}, g, { path: f.path }));
           if (!got) continue;
           const obj = await kmDecrypt(got.blob);
-          p = obj && obj.format === 'km-stand' ? kmStandCheck(obj) : obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
+          p = obj && obj.format === 'km-stand' ? kmStandCheck(obj) : obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-kuerzel' ? kmKzCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
         } catch (e) {
           console.warn('Klausurmanager-Eingang', f.name, e.message);
           if (e.code === 'KM_KEY') { seen[f.name] = seenKey; ch = true; }
@@ -4004,6 +4006,7 @@
         if (!S.data) return;
         seen[f.name] = seenKey; ch = true;
         if (p.arbeiten) { neuStand = true; kmStandMerge(p); continue; }
+        if (p.kuerzelWechsel) { kmKzReport(kmKzApply(p)); continue; }
         if (p.reihenfolge) { kmOrderReport(kmOrderApply(p)); continue; }
         if (p.stundenplan) { kmPlanReceived(p); continue; }
         if (!p.kalender && kmIsTest(p.id)) continue;
@@ -4057,11 +4060,11 @@
         const x = Object.assign({}, e, { quelle: w.quelle, stand: w.stand }, w.quelle !== id ? { ns: true } : {}), b = best.get(e.k);
         if (!b || rang[x.s] > rang[b.s]) best.set(e.k, x);
       }
-      const rows = [], offen = [], da = new Set();
+      const rows = [], offen = [], da = new Set(), kinder = kmKinder(c.id);
       for (const s of studentsOf(c.id)) {
-        const e = s.km && best.get(s.km);
+        const e = s.km && [s.km, ...(s.kmAlt || []).filter(k => kinder.get(k) === s)].map(k => best.get(k)).find(Boolean);
         if (!e) continue;
-        da.add(s.km);
+        da.add(e.k);
         const r = a0 ? resultOf(a0.id, s.id) : null;
         if (e.s !== 'note') { if (!r || r.value == null) offen.push({ s, e }); continue; }
         const art = !r ? 'fehlt' : r.value == null ? 'nt' : r.label !== e.note ? ((r.updatedAt || 0) < e.stand ? 'anders' : null) : r.nsq ? 'frage' : null;
@@ -4241,6 +4244,52 @@
   }
   /* ---------- Kalender aus dem Klausurmanager: Outlook-Schulkonto, Google (privat), WebUntis ---------- */
   const CAL_DT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/;
+  /* ---------- Geänderte Kürzel (vom PC: Kürzel-Tabelle stündlich verglichen) ----------
+     Das Kind bleibt dasselbe, nur sein Kürzel wechselt. Das alte bleibt als kmAlt gemerkt, damit auch Noten ankommen,
+     die noch unter dem alten Kürzel unterwegs sind. Mehrfach anwenden (zweites Gerät) ändert nichts. */
+  function kmKinder(cid) { // Kürzel → Kind; alte Kürzel nur, wenn sie inzwischen niemand anderes hat
+    const sts = studentsOf(cid).filter(s => s.km), m = new Map(sts.map(s => [s.km, s]));
+    for (const s of sts) for (const k of s.kmAlt || []) if (!m.has(k)) m.set(k, s);
+    return m;
+  }
+  const kmKzNeu = (s, km) => { // neues Kürzel samt Merkern für Nachricht und Zuordnung
+    const alt = [...new Set([...(s.kmAlt || []), s.km])].filter(k => k && k !== km).slice(-5);
+    return Object.assign({}, s, { km, kmAlt: alt, kmNeu: { alt: s.km, am: now() }, updatedAt: now() });
+  };
+  function kmKzCheck(p) {
+    if (!Array.isArray(p.wechsel) || !p.blaetter) throw new Error('Die Kürzel-Datei ist unvollständig.');
+    const kz = x => typeof x === 'string' && x.trim() && x.length <= 20;
+    return {
+      kuerzelWechsel: true, blaetter: p.blaetter,
+      wechsel: p.wechsel.filter(w => w && kz(w.alt) && kz(w.neu) && typeof w.blatt === 'string').slice(-200)
+        .map(w => ({ blatt: w.blatt, alt: w.alt.trim(), neu: w.neu.trim(), am: Number(w.am) || 0, pruefen: !!w.pruefen })).sort((a, b) => a.am - b.am)
+    };
+  }
+  function kmKzApply(p) {
+    const neu = [], tausch = [];
+    commit(d => {
+      for (const c of classesSorted()) {
+        const bn = kursBlatt(c, Object.keys(p.blaetter)), ws = p.wechsel.filter(w => w.blatt === bn);
+        if (!ws.length) continue;
+        const mit = studentsOf(c.id).filter(s => s.km), bekannt = new Set([...(p.blaetter[bn] || []), ...ws.map(w => w.alt)]);
+        if (!mit.length || mit.filter(s => bekannt.has(s.km)).length * 2 < mit.length) continue; // anderer Kurs mit ähnlichem Namen
+        for (const w of ws) {
+          const sts = studentsOf(c.id), s = sts.find(x => x.km === w.alt);
+          if (w.pruefen) { if (s && now() - w.am < 14 * 864e5) tausch.push({ c, w }); continue; }
+          if (!s || sts.some(x => x.km === w.neu)) continue;
+          d.students[s.id] = kmKzNeu(s, w.neu);
+          neu.push({ c, s: d.students[s.id], w });
+        }
+      }
+    });
+    return { neu, tausch };
+  }
+  function kmKzReport(r) {
+    if (r.neu.length === 1) { const x = r.neu[0]; toast(`Kürzel geändert: ${x.w.alt} → ${x.w.neu}${hasLocalName(x.s) ? ` (${x.s.name})` : ''}, ${clsLabel(x.c)}`, { ms: 8000 }); }
+    else if (r.neu.length) toast(`${r.neu.length} Kürzel geändert und angepasst – Einzelheiten im Cockpit.`, { ms: 8000 });
+    if (r.tausch.length) toast(`Kürzel nicht angepasst: ${r.tausch.map(x => `${x.w.alt} → ${x.w.neu}`).join(', ')} (${clsLabel(r.tausch[0].c)}). Das Kürzel gehörte vorher einem anderen Kind – bitte über Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“ prüfen.`, { ms: 12000 });
+  }
+  const kmKzOffen = () => live(S.data.students).filter(s => s.kmNeu && S.data.classes[s.classId] && !S.data.classes[s.classId].deleted);
   /* ---------- Reihenfolge der Kinder aus der Kürzel-Tabelle (vom PC, nur Kürzel) ---------- */
   function kmOrderCheck(p) {
     if (!p || p.format !== 'km-reihenfolge' || !Array.isArray(p.kurse)) throw new Error('Die Reihenfolge-Datei ist unvollständig.');
@@ -4651,10 +4700,13 @@
     const want = normKurs(c.name);
     const guess = kursBlatt(c, names) || names.find(n => normKurs(n) === want) || names.find(n => want && (normKurs(n).includes(want) || want.includes(normKurs(n)))) || names[0];
     const plan = sheet => {
-      const sts = studentsOf(c.id), used = new Set();
+      const sts = studentsOf(c.id), used = new Set(), zeile = new Map(tables[sheet].map(r => [r.km, r]));
+      // Kürzel frei zum Umbenennen: Es steht nicht mehr im Blatt oder gehört dort jetzt einem anderen Namen (Tausch)
+      const frei = x => !zeile.has(x.km) || (hasLocalName(x) && !matchStudent(zeile.get(x.km).first, zeile.get(x.km).last, [x]));
       const out = tables[sheet].map(r => {
         let s = sts.find(x => x.km === r.km && !used.has(x.id));
-        if (!s) s = matchStudent(r.first, r.last, sts.filter(x => !used.has(x.id) && (!x.km || x.km === r.km)));
+        if (s && hasLocalName(s) && !matchStudent(r.first, r.last, [s])) s = matchStudent(r.first, r.last, sts.filter(x => !used.has(x.id) && frei(x))) || s; // Kürzel getauscht: der Name entscheidet
+        if (!s) s = matchStudent(r.first, r.last, sts.filter(x => !used.has(x.id) && (!x.km || x.km === r.km || frei(x))));
         if (s) used.add(s.id);
         return Object.assign({}, r, { s });
       });
@@ -4667,7 +4719,7 @@
     };
     const preview = sheet => {
       const { out, rest } = plan(sheet);
-      return `<div class="imp-list">${out.map(r => `<div class="imp-row"><span class="imp-name">${esc(r.name || r.s.name)}</span><span class="res-chip none">${esc(r.km)}</span><span class="muted small">${r.s ? (r.name ? 'vorhanden – Name ergänzt' : r.s.km === r.km ? 'schon da' : 'vorhanden – Kürzel ergänzt') : 'neu'}</span></div>`).join('')}</div>
+      return `<div class="imp-list">${out.map(r => `<div class="imp-row"><span class="imp-name">${esc(r.name || r.s.name)}</span><span class="res-chip none">${esc(r.km)}</span><span class="muted small">${r.s ? (r.name ? 'vorhanden – Name ergänzt' : r.s.km === r.km ? 'schon da' : r.s.km ? `Kürzel geändert (bisher ${esc(r.s.km)})` : 'vorhanden – Kürzel ergänzt') : 'neu'}</span></div>`).join('')}</div>
         <p class="muted small">${plural(out.filter(r => r.s).length, 'Kind', 'Kinder')} erkannt, ${plural(out.filter(r => !r.s).length, 'Kind', 'Kinder')} neu.${rest ? ` ${plural(rest, 'Kind', 'Kinder')} im Kurs ${rest === 1 ? 'steht' : 'stehen'} nicht in diesem Blatt und ${rest === 1 ? 'bleibt' : 'bleiben'} unverändert.` : ''}</p>`;
     };
     const res = await openModal({
@@ -4687,11 +4739,11 @@
         if (r.s) {
           if (r.name && !nm[r.s.id]) { nm[r.s.id] = r.name; benannt++; }
           const old = d.students[r.s.id];
-          if (old.km !== r.km || old.pos !== pos) { if (old.km !== r.km) upd++; else moved++; d.students[r.s.id] = Object.assign({}, old, { km: r.km, pos, updatedAt: now() }); }
+          if (old.km !== r.km || old.pos !== pos) { if (old.km !== r.km) upd++; else moved++; d.students[r.s.id] = Object.assign({}, old.km && old.km !== r.km ? kmKzNeu(old, r.km) : old, { km: r.km, pos, updatedAt: now() }); }
         } else { const id = uid(); nm[id] = r.name; d.students[id] = { id, classId: c.id, code: newCode(usedC), km: r.km, pos, updatedAt: now() }; add++; }
       });
     });
-    toast(upd || add || moved || benannt ? `${plural(add, 'Kind', 'Kinder')} neu, ${upd} Kürzel ergänzt${benannt ? `, ${plural(benannt, 'Name', 'Namen')} ergänzt` : ''}${moved ? ', Reihenfolge wie in der Tabelle' : ''}` : 'Alles war schon aktuell');
+    toast(upd || add || moved || benannt ? `${plural(add, 'Kind', 'Kinder')} neu, ${upd} Kürzel ergänzt oder geändert${benannt ? `, ${plural(benannt, 'Name', 'Namen')} ergänzt` : ''}${moved ? ', Reihenfolge wie in der Tabelle' : ''}` : 'Alles war schon aktuell');
     kmRetryPending();
   }
   // Neues Gerät: Kinder sind per Sync da (nur Kürzel), die Namen fehlen. Alle Kurse auf einmal über „Kürzel (final)“ aus der Kürzel-Tabelle benennen.
@@ -7488,6 +7540,7 @@
     pushOn() { pushEnable(); },
     kmAsk(d) { kmAskDialog(d.eid); },
     kmAbgl(d) { kmAbglDialog(d.id); },
+    kmKzOk() { commit(d => { for (const s of kmKzOffen()) { const n = Object.assign({}, s, { updatedAt: now() }); delete n.kmNeu; d.students[s.id] = n; } }); },
     calHide(d) {
       const list = S.data.prefs?.calhide?.titles || CAL_HIDE_DEFAULT;
       if (!d.t) return;
@@ -7736,5 +7789,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmStandCheck, kmStandMerge, kmAbgl, kmAbglAlle, kmAbglDialog, kmNsVerknuepfen, kmQuittung, setResult, resultOf, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
+    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmStandCheck, kmStandMerge, kmAbgl, kmAbglAlle, kmAbglDialog, kmNsVerknuepfen, kmQuittung, setResult, resultOf, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmKzCheck, kmKzApply, kmKzOffen, kmKinder, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();
