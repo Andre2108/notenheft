@@ -1,4 +1,4 @@
-# Notenheft 7.9.0 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.9.1 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
 
@@ -10,7 +10,7 @@ Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht
 
 ## Neu in Version 7.8 – Gewichtung, Präsentationen, mündliche Einzelnoten
 
-- **Kurs → Noten:** „SoMi-Noten aufklappen“ zeigt auch jede mündliche Note (Spalte je Woche), dazu Präsentationen und unter der SoMi-Note den Rechenweg (z. B. „85 % × 2,33 + 15 % × 1,00“).
+- **Kurs → Notenübersicht:** „SoMi-Noten aufklappen“ zeigt auch jede mündliche Note (Spalte je Woche), dazu Präsentationen und unter der SoMi-Note den Rechenweg (z. B. „85 % × 2,33 + 15 % × 1,00“).
 - **Präsentationen (SoMi):** Kurs → Arbeiten/Klausuren → „Präsentation“. Beim Anlegen die Kinder auswählen; nur bei ihnen zählt sie. Bei allen anderen geht der Anteil an mündlich.
 - **Neuer Reiter „Gewichtung“** je Kurs: Schieberegler für Tests und Präsentation (mündlich = Rest) und für das Gewicht jeder Klassenarbeit/Klausur, darunter die Auswirkung je Kind. Standard: Tests 15 % wie bisher, Präsentation 20 %.
 
@@ -21,7 +21,7 @@ Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht
 - **Erinnerungen an Termine und Prüfungen** wie am iPhone: bis zu zwei (zum Zeitpunkt, 5/10/15/30 Min., 1/2 Std., 1/2 Tage, 1 Woche vorher; ganztägig um 7:15 Uhr) – als Push-Nachricht.
 - **Erinnerungen an Kalendertermine:** Bei jedem Termin aus Schulkalender, Privat oder Gemeinsam (aufklappen → „Erinnerung“) dieselben Optionen; verschiebt sich der Termin im Kalender, wandert die Erinnerung mit. Termine mit Erinnerung tragen eine kleine Glocke.
 - **Wiedervorlage:** im Termin, bei jedem Kalendertermin („Auf Wiedervorlage legen“) oder unter Eintragen → Wiedervorlage. Erscheint am gewählten Tag im Cockpit und unter Heute (plus Push um 7:15 Uhr) mit „Morgen“, „In 3 Tagen“, „In 1 Woche“, „Anderes Datum …“ und „Erledigt“. Alle unter Plan → Termine → „Wiedervorlage“.
-- **Kurs → Noten:** „SoMi-Noten aufklappen“ zeigt jeden Test als eigene Spalte, „Schriftliche Leistungen aufklappen“ jede Klassenarbeit/Klausur.
+- **Kurs → Notenübersicht:** „SoMi-Noten aufklappen“ zeigt jeden Test als eigene Spalte, „Schriftliche Leistungen aufklappen“ jede Klassenarbeit/Klausur.
 
 ## Neu in Version 7.6.6 – Klausurübersicht: Schnitt als Note
 
