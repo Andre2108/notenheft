@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.9.1';
+  const APP_VERSION = '7.9.2';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -1737,12 +1737,43 @@
     });
   }
   // Dunkler Kopfbalken bleibt stehen: Höhe der Kopfzeile (Handy) und des Balkens als CSS-Variablen
+  // Breite Notentabellen (PC): Kopfzeile bleibt beim Scrollen stehen; passt die Tabelle nicht in die Breite,
+  // klebt ihr Scrollbalken unten am Fenster statt erst am Tabellenende
+  function tableFix() {
+    for (const w of document.querySelectorAll('.tw-fix')) {
+      const tb = w.querySelector('table'), head = tb.tHead, bar = w.nextElementSibling;
+      const pc = matchMedia('(min-width: 860px)').matches;
+      w.classList.remove('fits');
+      const fits = pc && tb.offsetWidth <= w.clientWidth + 1;
+      w.classList.toggle('fits', fits);
+      bar.hidden = !pc || fits;
+      if (!bar.hidden) { bar.firstElementChild.style.width = w.scrollWidth + 'px'; bar.scrollLeft = w.scrollLeft; }
+      if (!bar.dataset.on) {
+        bar.dataset.on = '1';
+        bar.addEventListener('scroll', () => { if (Math.abs(w.scrollLeft - bar.scrollLeft) > 1) w.scrollLeft = bar.scrollLeft; });
+        w.addEventListener('scroll', () => { if (Math.abs(w.scrollLeft - bar.scrollLeft) > 1) bar.scrollLeft = w.scrollLeft; });
+      }
+      head.style.transform = '';
+      if (!bar.hidden) tableHead();
+    }
+  }
+  function tableHead() {
+    for (const w of document.querySelectorAll('.tw-fix:not(.fits)')) {
+      if (w.nextElementSibling.hidden) continue;
+      const tb = w.querySelector('table'), head = tb.tHead, cs = getComputedStyle(document.documentElement);
+      const oben = (parseFloat(cs.getPropertyValue('--toph')) || 0) + (parseFloat(cs.getPropertyValue('--headh')) || 0);
+      const y = Math.min(Math.max(0, oben - w.getBoundingClientRect().top), Math.max(0, tb.offsetHeight - head.offsetHeight * 2));
+      head.style.transform = y ? `translateY(${Math.round(y)}px)` : '';
+    }
+  }
+  window.addEventListener('scroll', () => tableHead(), { passive: true });
   function stickyVars() {
     const tb = document.querySelector('.topbar'), st = document.documentElement.style;
     const th = tb && getComputedStyle(tb).position === 'sticky' ? tb.offsetHeight : 0;
     const h = document.querySelector('.main > .page-head:first-child, .main > .start-head:first-child, .main > .chead.cdark');
     st.setProperty('--toph', th + 'px');
     st.setProperty('--headh', (h ? h.offsetHeight : 0) + 'px');
+    tableFix();
   }
   window.addEventListener('resize', () => { try { stickyVars(); } catch { /* egal */ } });
   function renderInner() {
@@ -3202,19 +3233,19 @@
       ${cls && (tests.length || praes.length) ? `<p class="muted small">SoMi = ${gewText(cls, praes.length > 0)}. Was ein Kind nicht hat, zählt bei ihm nicht – der Anteil geht an mündlich. <button type="button" class="link in-text" data-action="courseTab" data-tab="gewichtung">Gewichtung ändern</button></p>` : ''}
       ${openS && !weeks.length && !sCols.length ? '<p class="muted small">Im gewählten Zeitraum gibt es noch keine SoMi-Noten.</p>' : ''}
       ${openW && !arbeiten.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Klassenarbeiten/Klausuren.</p>' : ''}
-      <div class="table-wrap"><table class="ov ${weeks.length || sCols.length || wCols.length ? 'ov-wide' : ''}">
+      <div class="table-wrap tw-fix"><table class="ov ov-noten ${weeks.length || sCols.length || wCols.length ? 'ov-wide' : ''}">
       <thead><tr>${th('name', 'Name')}${weeks.map(w => `<th class="num ov-sub" title="mündliche Noten der Woche ab ${fmtISO(w, true)}"><span>KW ${isoWeek(parseISO(w))}</span><small>${fmtISO(w)}</small></th>`).join('')}${th('avg', 'mündl. Ø', `num ${weeks.length ? 'ov-grp' : ''}`)}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Tests + Präsentationen, gewichtet">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
       <tbody>${rows.map(({ s, st, cr }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
         <td>${esc(s.name)}</td>
         ${weeks.map(w => mTd(w, s)).join('')}
         <td class="num ${weeks.length ? 'ov-grp' : ''}"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
         ${sCols.map(a => aTd(a, s)).join('')}
-        <td class="num ${openS ? 'ov-grp' : ''}" title="${weg(cr)}">${cr?.somi != null ? avgText(cr.somi) : '–'}${openS && weg(cr) ? `<small class="ov-weg">${weg(cr)}</small>` : ''}</td>
+        <td class="num ${openS ? 'ov-grp' : ''}" title="${weg(cr)}">${cr?.somi != null ? avgText(cr.somi) : '–'}${openS && weg(cr) ? `<small class="ov-weg">${weg(cr).replace(/ \+ /g, '<br>+ ')}</small>` : ''}</td>
         ${wCols.map(a => aTd(a, s)).join('')}
         <td class="num ${openW ? 'ov-grp' : ''}">${cr?.schr != null ? avgText(cr.schr) : '–'}</td>
         <td class="num">${trendHtml(st.trend)}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>Kursschnitt</td>${weeks.map(mAvg).join('')}<td class="num ${weeks.length ? 'ov-grp' : ''}">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
-    </table></div>`;
+    </table></div><div class="tw-bar" hidden><div></div></div>`;
   }
   function matrixCells(ents) {
     const weeks = [...new Set(ents.map(e => weekKey(e.date)))].sort();
@@ -3230,13 +3261,13 @@
   function matrixTable(rows, ents) {
     const { weeks, cells } = matrixCells(ents);
     if (!weeks.length) return '<p class="empty-note">Im gewählten Zeitraum gibt es noch keine Einträge.</p>';
-    return `<div class="table-wrap"><table class="matrix">
+    return `<div class="table-wrap tw-fix"><table class="matrix">
       <thead><tr><th>Name</th>${weeks.map(w => `<th>KW ${isoWeek(parseISO(w))}<small>${fmtISO(w)}</small></th>`).join('')}<th>Ø</th></tr></thead>
       <tbody>${rows.map(({ s, st }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0"><td title="${esc(s.name)}">${esc(s.name)}</td>${weeks.map(w => {
         const c = weekCell(cells.get(s.id + '|' + w));
         return `<td>${c.txt ? `<span class="mcell ${c.avg != null ? avgCls(c.avg) : 'f'}">${c.txt}</span>` : ''}</td>`;
       }).join('')}<td><span class="mcell ${avgCls(st.avg)}">${avgText(st.avg, 1)}</span></td></tr>`).join('')}</tbody>
-    </table></div>`;
+    </table></div><div class="tw-bar" hidden><div></div></div>`;
   }
   function dirHtml(dir) {
     return dir === 'up' ? '<span class="dir up">▲ nach oben</span>' : dir === 'down' ? '<span class="dir down">▼ nach unten</span>' : '';
