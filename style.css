@@ -1322,6 +1322,13 @@ body.swiping main.main { box-shadow: -10px 0 30px rgba(16, 24, 40, .14); backgro
 .km-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
 .km-row > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .km-row .btnrow { margin: 0; }
+.abgl { margin: 8px 0; }
+.abgl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.abgl-kid { display: flex; align-items: center; gap: 10px; flex: 1 1 150px; min-width: 0; cursor: pointer; }
+.abgl-kid input { width: 20px; height: 20px; flex: none; margin: 0; }
+.abgl-kid span { display: flex; flex-direction: column; min-width: 0; }
+.abgl-kid small { color: var(--muted); }
+.ns-tag { display: inline-block; vertical-align: 1px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: #f3e8ff; color: #6b21a8; }
 .slim-row .name .fokus { display: block; font-weight: 400; margin-top: 2px; }
 
 /* 5.6: Start-Banner „Heute“ mit Ferien-Countdown */

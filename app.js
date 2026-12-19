@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.8.0';
+  const APP_VERSION = '7.9.0';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -2191,6 +2191,7 @@
     if (miss) row(String(miss), 'o', `Mündliche Noten KW ${isoWeek(parseISO(ws))}`, `fehlen in ${stat.filter(x => x.miss).map(x => esc(clsLabel(x.c))).join(', ')}`, 'Eintragen', 'startNoten', '', miss === 1 ? 'Note' : 'Noten');
     const fehl = missingOverview().filter(r => r.ws < ws);
     if (fehl.length) row(String(fehl.length), 'o', 'Ältere Noten fehlen', `${plural(fehl.length, 'Kurswoche', 'Kurswochen')} aus früheren Wochen`, 'Ansehen', 'goto', 'data-view="fehlend"', fehl.length === 1 ? 'Woche' : 'Wochen');
+    for (const x of kmAbgl().slice(0, 4)) row(String(x.rows.length), 'r', `${abglText(x)}: ${esc(x.main.titel)}`, `${esc(clsLabel(x.c))} · im Klausurmanager korrigiert${x.rows.some(r => r.art === 'nt' || r.e.ns || r.e.war) ? ' · Nachschrift?' : ''}`, 'Prüfen', 'kmAbgl', `data-id="${esc(x.id)}"`, x.rows.length === 1 ? 'Note' : 'Noten');
     for (const e of kmMissingResults().slice(0, 3)) row('KA', 'r', `Noten fehlen: ${esc(e.titel)}`, `${esc(e.kurs)} · seit ${esc(e.fertig)} fertig korrigiert`, 'Einfügen', 'kmAsk', `data-eid="${e.id}"`);
     const tds = todosHeute(t);
     if (tds.length) row(String(tds.length), 'i', 'To-dos heute &amp; morgen', tds.slice(0, 3).map(x => esc(x.text || x.title || 'To-do')).join(' · '), 'Ansehen', 'startTodos', '', tds.length === 1 ? 'To-do' : 'To-dos');
@@ -3264,7 +3265,7 @@
       </section>
       <section class="panel"><div class="section-head tight"><h3>Entwicklung</h3>${chartRangeSeg()}</div>
         <div class="chart" data-chart="student" data-sid="${sid}"></div></section>
-      ${results.length ? `<section class="panel"><h3>Arbeiten, Tests &amp; Präsentationen</h3><ul class="plain-list">${results.map(({ a, r }) => `<li><div><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)} · ${artLabel(a)}${a.type === 'schriftlich' && weightOf(a) !== 1 ? ` · ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}</span></div>
+      ${results.length ? `<section class="panel"><h3>Arbeiten, Tests &amp; Präsentationen</h3><ul class="plain-list">${results.map(({ a, r }) => `<li><div><strong>${esc(a.title)}</strong><span>${fmtShort(a.date)} · ${artLabel(a)}${a.type === 'schriftlich' && weightOf(a) !== 1 ? ` · ×${fmtNum(weightOf(a), 1).replace(',0', '')}` : ''}${r.ns ? ' · Nachschrift' : ''}</span></div>
         <span class="res-chip ${r.value == null ? 'none' : valCls(r.value)}">${r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} · ${esc(r.label)}` : esc(r.label)}</span></li>`).join('')}</ul></section>` : ''}
       <section class="panel"><h3>Beobachtungen</h3>
         <form data-submit="addObs" class="obs-form"><input type="hidden" name="sid" value="${sid}"><textarea name="text" rows="2" maxlength="600" placeholder="z. B. beteiligt sich seit dem Referat deutlich mehr"></textarea>
@@ -3402,7 +3403,7 @@
         <span class="res-chip ${valCls(avg)}">Ø ${avg != null ? fmtNum(avg, 2) : '–'}</span>${icon('right')}</button>
         <button type="button" class="icon-btn plain as-del" data-action="deleteAssess" data-aid="${a.id}" aria-label="${esc(a.title)} löschen" title="Löschen">${icon('trash')}</button></div>`;
     };
-    return `<div class="toolbar">${classSelect()}</div>${students.length ? kidBar(students, false) : ''}${kmPendingPanel(c)}
+    return `<div class="toolbar">${classSelect()}</div>${students.length ? kidBar(students, false) : ''}${abglPanel(kmAbgl().filter(x => x.c.id === c.id))}${kmPendingPanel(c)}
       <section class="section"><div class="section-head"><h2>Schriftliche Leistungen</h2><span class="head-links"><button type="button" class="link" data-action="newAssess" data-type="schriftlich">${icon('plus')} Arbeit</button><button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-art="muendlich">${icon('plus')} Mündliche Prüfung</button>${takeoverOf(c) ? `<button type="button" class="link" data-action="newAssess" data-type="schriftlich" data-prior="1">${icon('plus')} Vorgänger-Arbeit</button>` : ''}</span></div>
         <p class="muted small pad">Klassenarbeiten bzw. Klausuren und mündliche Prüfungen – zählen 50 % der Zeugnisnote. Gewichtung je Arbeit im Reiter „Gewichtung“ oder über den Stift in der Arbeit.${takeoverOf(c) ? ` Kurs übernommen am ${fmtISO(takeoverOf(c), true)}: Arbeiten des Vorgängers mit „Vorgänger-Arbeit“ anlegen – sie zählen wie eigene.` : ''}</p>
         ${exams.length ? `<div class="mini-list">${exams.map(e => `<button type="button" class="mini-row" data-action="assessFromEvent" data-eid="${e.id}" ${ccStyle(c)}><span class="dot"></span><span class="mini-date">${fmtShort(e.date)}</span><span class="mini-text"><strong>${esc(e.kind || 'Prüfung')}</strong> aus der Planung – Noten eintragen</span>${icon('right')}</button>`).join('')}</div>` : ''}
@@ -3443,6 +3444,7 @@
         <div class="spiegel">${spiegel.map((n, i) => `<span class="g${i + 1}"><b>${i + 1}</b>${n}</span>`).join('')}<span class="sp-avg">Ø ${vals.length ? fmtNum(mean(vals), 2) : '–'}</span></div></div>
         <button type="button" class="icon-btn plain" data-action="editAssess" data-aid="${a.id}" aria-label="Bearbeiten">${icon('pencil')}</button></section>
       ${a.km ? `<p class="muted small">Noten aus dem Klausurmanager übernommen.${a.kmMissing && a.kmMissing.length ? ` Ohne Kind im Kurs: ${esc(a.kmMissing.join(', '))} – Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.` : ''}</p>` : ''}
+      ${a.type === 'schriftlich' ? abglPanel(kmAbglAlle().filter(x => x.a && x.a.id === a.id), { offen: true }) : ''}
       <div class="progress-line"><div class="bar" ${ccStyle(c)}><div style="width:${students.length ? Math.round(done / students.length * 100) : 0}%"></div></div><span>${done}/${students.length} eingetragen</span></div>`;
     if (!students.length) return html + (isPraes(a) ? emptyState('Kein Kind ausgewählt', 'Über den Stift oben Kinder auswählen.', '', 'users') : emptyState('Keine Kinder in diesem Kurs', '', `<button type="button" class="btn primary" data-action="openCourse" data-cid="${c.id}" data-tab="schueler">Kinder hinzufügen</button>`, 'users'));
     // Karten oder Liste – für Tests und Arbeiten gleich (Arbeiten starten in der Liste)
@@ -3453,7 +3455,7 @@
     return html + `<div class="list">${students.map((s, i) => {
       const r = resultOf(a.id, s.id);
       const txt = !r ? (a.type === 'vokabel' ? (isGram(a) ? '+ Lücken' : '+ Punkte') : '+ Note') : r.value == null ? 'fehlte' : a.type === 'vokabel' ? `${testPts(a, r)} · ${esc(r.label)}` : esc(r.label);
-      return `<div class="row slim-row" id="st-${s.id}" data-kid="${s.id}"><span class="name">${esc(s.name)}${r && r.fokus ? `<small class="muted fokus">Fokus: ${esc(r.fokus)}</small>` : ''}</span>
+      return `<div class="row slim-row" id="st-${s.id}" data-kid="${s.id}"><span class="name">${esc(s.name)}${r && r.ns ? ' <span class="ns-tag">Nachschrift</span>' : ''}${r && r.fokus ? `<small class="muted fokus">Fokus: ${esc(r.fokus)}</small>` : ''}</span>
         <button type="button" class="res-chip big ${!r ? 'empty' : r.value == null ? 'none' : valCls(r.value)}" data-action="${a.type === 'vokabel' ? 'vocabGo' : 'pickGrade'}" data-aid="${a.id}" data-sid="${s.id}" data-i="${i}">${txt}</button>
         <button type="button" class="nt-btn ${r && r.value == null ? 'on' : ''}" data-action="resAbsent" data-aid="${a.id}" data-sid="${s.id}" title="${absentTitle(a)}" aria-label="${esc(s.name)}: ${absentTitle(a)}">fehlte</button></div>`;
     }).join('')}</div>`;
@@ -3477,7 +3479,7 @@
         <button type="button" class="icon-btn" data-action="kaGo" data-i="${i + 1}" aria-label="Nächstes Kind">${icon('right')}</button>
       </div>
       <div class="card-name">${esc(s.name)}</div>
-      <div class="card-info">${r ? (r.value == null ? `<span class="res-chip none">${absentWord(a)}</span>` : `<span class="res-chip ${valCls(r.value)}">Note ${esc(r.label)}</span>`) : '<span class="muted">noch nicht eingetragen</span>'}</div>
+      <div class="card-info">${r ? (r.value == null ? `<span class="res-chip none">${absentWord(a)}</span>` : `<span class="res-chip ${valCls(r.value)}">Note ${esc(r.label)}</span>${r.ns ? ' <span class="ns-tag">Nachschrift</span>' : ''}`) : '<span class="muted">noch nicht eingetragen</span>'}</div>
       ${gradeGroups(GRID.map(([l, v]) => ({ g: gOf(v), html: `<button type="button" class="pbtn ${r && r.label === l ? 'on' : ''}" data-action="cardRes" data-l="${l}" aria-label="Note ${l} für ${esc(s.name)}">${l}</button>` })), { cols: 3, label: 'Note' })}
       <div class="card-extra two"><button type="button" class="btn nt-card ${r && r.value == null ? 'on' : ''}" data-action="cardResAbsent">${absentWord(a)}</button><button type="button" class="btn" data-action="vocabClear" ${r ? '' : 'disabled'}>Eintrag löschen</button></div>
       <p class="hint"><button type="button" class="chip-toggle ${auto ? 'on' : ''}" data-action="toggleAutoNext">automatisch weiter</button>${canHover() ? ' · Tastatur: ← → blättern, F = ' + absentWord(a) : ''}</p>
@@ -3520,7 +3522,8 @@
   }
   function setResult(a, sid, patch) {
     const id = a.id + '|' + sid;
-    commit(d => { d.results[id] = Object.assign({ id, assessmentId: a.id, studentId: sid }, patch, { updatedAt: now() }); nsTodoSync(d, d.assessments[a.id]); });
+    const ns = a.type === 'schriftlich' && a.art !== 'muendlich' && patch.value != null ? nsMarke(S.data.results[id]) : {};
+    commit(d => { d.results[id] = Object.assign({ id, assessmentId: a.id, studentId: sid }, patch, ns, { updatedAt: now() }); nsTodoSync(d, d.assessments[a.id]); });
   }
   // Nachschrift-To-do: wer „nicht mitgeschrieben“ hat, steht auf einem To-do „Nachschrift planen“ (zur nächsten Stunde
   // des Kurses). Haben alle eine Note, ist es erledigt. Ein gelöschtes To-do kommt nicht wieder. Namen nur lokal (nsFor = IDs).
@@ -3817,7 +3820,9 @@
       stand: Number(p.stand) || now(), nachschrift: !!p.nachschrift,
       ergebnisse: p.ergebnisse.filter(e => e && typeof e.k === 'string' && e.k.trim())
         .map(e => Object.assign({ k: e.k.trim().slice(0, 20), note: e.note == null ? null : String(e.note).trim().slice(0, 4) },
-          typeof e.fokus === 'string' && e.fokus.trim() ? { fokus: e.fokus.trim().slice(0, 300) } : {}))
+          typeof e.fokus === 'string' && e.fokus.trim() ? { fokus: e.fokus.trim().slice(0, 300) } : {},
+          p.nachschrift ? { ns: true } : typeof e.ns === 'boolean' ? { ns: e.ns } : {})),
+      teil: !!p.teil
     };
   }
   // „06c“ = „6c“, „Q1-E-LK“ = „Q1 E LK“
@@ -3838,6 +3843,17 @@
     if (cands.length > 1) { const f = cands.filter(c => normKurs(c.name) && normKurs(p.kurs).includes(normKurs(c.name))); if (f.length) cands = f; }
     return cands.length === 1 ? cands[0] : null;
   }
+  // Nachschrift am Ergebnis: ns = Note stammt aus der Nachschrift (nsQ = eigene Nachschrift-Arbeit). Hatte das Kind vorher
+  // „nicht mitgeschrieben“ und der Klausurmanager sagt nichts dazu, fragt das Notenheft nach (nsq).
+  function nsMarke(prev, ns, quelle) {
+    const alt = prev && !prev.deleted ? prev : null;
+    if (ns === true) return Object.assign({ ns: true }, quelle ? { nsQ: String(quelle).replace(/-app-\d+$/, '') } : {});
+    if (ns === false) return { nsn: true };
+    if (!alt) return {};
+    if (alt.nsn) return { nsn: true };
+    if (alt.value == null || alt.nsq) return { nsq: true };
+    return alt.ns ? Object.assign({ ns: true }, alt.nsQ ? { nsQ: alt.nsQ } : {}) : {};
+  }
   // Eine Note pro Kind und Arbeit. Zeitstempel = Stand der Auswertung: spätere
   // Änderungen im Notenheft bleiben stehen, eine neuere Auswertung gewinnt.
   function kmApply(p, c) {
@@ -3849,7 +3865,7 @@
     let n = 0;
     commit(d => {
       const old = d.assessments[aid];
-      if (!old || old.deleted || (!p.nachschrift && (old.updatedAt || 0) < stand)) {
+      if (!old || old.deleted || (!p.nachschrift && !p.teil && (old.updatedAt || 0) < stand)) {
         const linked = new Set(live(d.assessments).map(a => a.eventId).filter(Boolean));
         const ev = live(d.events).find(e => e.type === 'pruefung' && e.classId === c.id && e.date === p.datum && !linked.has(e.id));
         const base = old && !old.deleted ? old : { id: aid, type: 'schriftlich', eventId: ev ? ev.id : null };
@@ -3865,7 +3881,7 @@
         if (prev && (prev.updatedAt || 0) >= stand) continue;
         const value = e.note == null ? null : gridValue(e.note);
         if (e.note != null && value == null) continue;
-        d.results[id] = Object.assign({ id, assessmentId: aid, studentId: s.id, value, label: value != null ? gridLabel(value) : 'nt', updatedAt: stand }, e.fokus ? { fokus: e.fokus } : {});
+        d.results[id] = Object.assign({ id, assessmentId: aid, studentId: s.id, value, label: value != null ? gridLabel(value) : 'nt', updatedAt: stand }, e.fokus ? { fokus: e.fokus } : {}, value != null ? nsMarke(prev, e.ns, p.quelle) : {});
         n++;
       }
       if (c.kmKurs !== p.kurs && p.kurs) d.classes[c.id] = Object.assign({}, d.classes[c.id], { kmKurs: p.kurs, updatedAt: now() });
@@ -3910,7 +3926,8 @@
       const g = S.device.gh;
       const files = await GH.list(g, KM_DIR);
       const seen = S.device.kmSeen || (S.device.kmSeen = {});
-      let ch = false;
+      let ch = false, neuStand = false;
+      const vorher = kmAbglZahl();
       for (const f of files) {
         // Stundenplan-Dateien nach jedem App-Update erneut lesen (Anwenden ist wiederholbar) – eine ältere Version könnte sie unvollständig übernommen haben
         const seenKey = /^stundenplan-/i.test(f.name) ? f.sha + '|' + APP_VERSION : f.sha;
@@ -3920,7 +3937,7 @@
           const got = await GH.get(Object.assign({}, g, { path: f.path }));
           if (!got) continue;
           const obj = await kmDecrypt(got.blob);
-          p = obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
+          p = obj && obj.format === 'km-stand' ? kmStandCheck(obj) : obj && obj.format === 'km-kalender' ? kmCalCheck(obj) : obj && obj.format === 'km-reihenfolge' ? kmOrderCheck(obj) : obj && obj.format === 'km-stundenplan' ? kmPlanCheck(obj) : kmCheck(obj);
         } catch (e) {
           console.warn('Klausurmanager-Eingang', f.name, e.message);
           if (e.code === 'KM_KEY') { seen[f.name] = seenKey; ch = true; }
@@ -3928,14 +3945,191 @@
         }
         if (!S.data) return;
         seen[f.name] = seenKey; ch = true;
+        if (p.arbeiten) { neuStand = true; kmStandMerge(p); continue; }
         if (p.reihenfolge) { kmOrderReport(kmOrderApply(p)); continue; }
         if (p.stundenplan) { kmPlanReceived(p); continue; }
         if (!p.kalender && kmIsTest(p.id)) continue;
         if (p.kalender) kmCalReport(kmCalApply(p), p); else kmReport(kmProcess(p), p);
       }
-      if (kmRetryPending() || ch) { persistLocal(); softRender(); }
+      if (kmRetryPending() || ch) { kmNsVerknuepfen(); persistLocal(); softRender(); }
+      const offen = kmAbglZahl();
+      if (neuStand && offen > vorher) toast(`Abgleich mit dem Klausurmanager: ${plural(offen, 'Note', 'Noten')} zu prüfen – siehe Start oder Arbeiten/Klausuren.`, { ms: 7000 });
       if (S.data) untisNeuAuswerten();
+      await kmQuittung().catch(e => console.warn('Abgleich-Quittung:', e));
     } finally { kmRunning = false; }
+  }
+  /* ---------- Abgleich: Was ist im Klausurmanager korrigiert, fehlt aber hier? ----------
+     Korrektur-App und PC legen eingang/abgleich-app.json bzw. abgleich-pc.json ab: je Arbeit der Stand jedes Kürzels
+     (Note, „fehlt“, noch offen, Nachschrift). Nichts davon wird ungefragt übernommen – das Notenheft zeigt nur die Lücken
+     und fragt, ob die Note aus der Nachschrift stammt. Zurück geht eine Quittung (ausgang/abgleich.json), verschlüsselt mit
+     dem Schlüssel aus abgleich-app.json, damit auch der Klausurmanager auf fehlende Noten hinweisen kann. */
+  function kmStandCheck(p) {
+    if (!Array.isArray(p.arbeiten)) throw new Error('Die Abgleich-Datei ist unvollständig.');
+    const ok = w => w && /^[\w.-]{1,120}$/.test(w.id || '') && /^\d{4}-\d{2}-\d{2}$/.test(w.datum || '') && Array.isArray(w.kinder) && !kmIsTest(w.id);
+    return {
+      rk: typeof p.rk === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(p.rk) ? p.rk : null,
+      arbeiten: p.arbeiten.filter(ok).slice(0, 200).map(w => ({
+        id: w.id, quelle: String(w.quelle || w.id).slice(0, 120), titel: String(w.titel || 'Klausur').slice(0, 60), kurs: String(w.kurs || '').slice(0, 40),
+        fach: String(w.fach || '').slice(0, 40), datum: w.datum, fertig: !!w.fertig, stand: Number(w.stand) || 0,
+        kinder: w.kinder.filter(e => e && typeof e.k === 'string' && e.k.trim()).slice(0, 80).map(e => {
+          const note = e.s === 'note' && gridValue(String(e.note || '').trim()) != null ? gridLabel(gridValue(String(e.note).trim())) : null;
+          return Object.assign({ k: e.k.trim().slice(0, 20), s: note ? 'note' : e.s === 'fehlt' ? 'fehlt' : 'offen' }, note ? { note } : {},
+            note && typeof e.fokus === 'string' && e.fokus.trim() ? { fokus: e.fokus.trim().slice(0, 300) } : {}, e.ns ? { ns: true } : {}, e.war ? { war: true } : {});
+        })
+      }))
+    };
+  }
+  function kmStandMerge(p) { // je Arbeit gilt der neueste Stand, egal ob er aus der App oder vom PC kommt
+    const m = S.device.kmStand || (S.device.kmStand = {});
+    for (const w of p.arbeiten) if (!m[w.quelle] || (m[w.quelle].stand || 0) <= w.stand) m[w.quelle] = w;
+    if (p.rk) S.device.kmRk = p.rk;
+  }
+  const abglKey = (id, sid, note) => `${id}|${sid}|${note}`;
+  function kmAbglAlle() { // alle Arbeiten mit Abgleich; rows = zu klären, offen = im Klausurmanager noch ohne Note
+    const ign = new Set(S.data?.prefs?.kmabgl?.ids || []), grp = {}, out = [];
+    for (const w of Object.values(S.device?.kmStand || {})) (grp[w.id] || (grp[w.id] = [])).push(w);
+    for (const [id, list] of Object.entries(grp)) {
+      const main = list.find(w => w.quelle === id) || list[0], a0 = S.data.assessments['km-' + id];
+      if (a0 && a0.deleted) continue; // hier bewusst gelöscht
+      if (!a0 && (!main.fertig || kmPendingList().some(p => p.id === id))) continue;
+      const c0 = a0 && S.data.classes[a0.classId], c = c0 && !c0.deleted ? c0 : kmFindClass({ kurs: main.kurs, fach: main.fach, ergebnisse: main.kinder });
+      if (!c) continue;
+      const rang = { note: 2, offen: 1, fehlt: 0 }, best = new Map();
+      for (const w of list) for (const e of w.kinder) {
+        const x = Object.assign({}, e, { quelle: w.quelle, stand: w.stand }, w.quelle !== id ? { ns: true } : {}), b = best.get(e.k);
+        if (!b || rang[x.s] > rang[b.s]) best.set(e.k, x);
+      }
+      const rows = [], offen = [], da = new Set();
+      for (const s of studentsOf(c.id)) {
+        const e = s.km && best.get(s.km);
+        if (!e) continue;
+        da.add(s.km);
+        const r = a0 ? resultOf(a0.id, s.id) : null;
+        if (e.s !== 'note') { if (!r || r.value == null) offen.push({ s, e }); continue; }
+        const art = !r ? 'fehlt' : r.value == null ? 'nt' : r.label !== e.note ? ((r.updatedAt || 0) < e.stand ? 'anders' : null) : r.nsq ? 'frage' : null;
+        if (!art || (art !== 'frage' && ign.has(abglKey(id, s.id, e.note)))) continue;
+        rows.push({ s, e, r, art });
+      }
+      out.push({ id, main, a: a0 || null, c, rows, offen, ohne: [...best.values()].filter(e => e.s === 'note' && !da.has(e.k)).map(e => e.k) });
+    }
+    // Von Hand eingetragene Note nach „nicht mitgeschrieben“: dieselbe Rückfrage, auch ohne Stand aus dem Klausurmanager
+    for (const r of Object.values(S.data?.results || {})) {
+      if (r.deleted || !r.nsq) continue;
+      const a = S.data.assessments[r.assessmentId], s = S.data.students[r.studentId], c = a && S.data.classes[a.classId];
+      if (!a || a.deleted || !s || s.deleted || !c || c.deleted) continue;
+      const id = a.km || a.id;
+      let x = out.find(o => o.a && o.a.id === a.id);
+      if (!x) out.push(x = { id, main: { titel: a.title, kurs: '', fach: '', datum: a.date }, a, c, rows: [], offen: [], ohne: [] });
+      if (!x.rows.some(y => y.s.id === s.id)) x.rows.push({ s, e: { k: s.km || '', s: 'note', note: r.label }, r, art: 'frage' });
+    }
+    return out;
+  }
+  const kmAbgl = () => kmAbglAlle().filter(x => x.rows.length).sort((x, y) => y.main.datum.localeCompare(x.main.datum));
+  const kmAbglZahl = () => S.data ? sum(kmAbgl().map(x => x.rows.length)) : 0;
+  function abglText(x) { // „3 Noten fehlen · 1 weicht ab“
+    const n = k => x.rows.filter(r => k.includes(r.art)).length, f = n(['fehlt', 'nt']), w = n(['anders']), q = n(['frage']);
+    return [f ? `${plural(f, 'Note', 'Noten')} ${f === 1 ? 'fehlt' : 'fehlen'}` : '', w ? `${w} ${w === 1 ? 'weicht' : 'weichen'} ab` : '', q ? `${q}× Nachschrift klären` : ''].filter(Boolean).join(' · ');
+  }
+  function kmNsVerknuepfen() { // Note stimmt schon und der Klausurmanager kennt sie als Nachschrift: nur noch verknüpfen
+    const neu = [];
+    for (const x of kmAbglAlle()) {
+      if (!x.a) continue;
+      for (const w of Object.values(S.device.kmStand || {}).filter(w => w.id === x.id)) for (const e of w.kinder) {
+        if (e.s !== 'note' || !(e.ns || w.quelle !== w.id)) continue;
+        const s = studentsOf(x.c.id).find(k => k.km === e.k), r = s && resultOf(x.a.id, s.id);
+        // nsn = hier ausdrücklich mit „Nein“ beantwortet
+        if (r && r.value != null && r.label === e.note && !r.ns && !r.nsn) neu.push([r.id, w.quelle]);
+      }
+    }
+    if (neu.length) commit(d => { for (const [id, q] of neu) { const r = Object.assign({}, d.results[id], { ns: true, nsQ: q, updatedAt: now() }); delete r.nsq; d.results[id] = r; } });
+  }
+  function abglPanel(list, { offen = false } = {}) { // Hinweis unter Arbeiten/Klausuren und in der Arbeit
+    return list.filter(x => x.rows.length || (offen && x.offen.length)).map(x => {
+      const off = offen && x.offen.length ? `<p class="muted small">Im Klausurmanager noch ohne Note: ${x.offen.map(({ s, e }) => `${esc(s.name)} (${e.s === 'fehlt' ? 'hat gefehlt' : e.ns || e.war ? 'Nachschrift noch nicht bewertet' : 'noch nicht bewertet'})`).join(', ')}</p>` : '';
+      if (!x.rows.length) return off;
+      return `<section class="panel km-pend"><h2>${icon('bell')} ${abglText(x)}</h2>
+        <p class="small"><strong>${esc(x.main.titel)}</strong> · ${fmtISO(x.main.datum, true)}<br>Im Klausurmanager korrigiert, hier noch nicht eingetragen: ${x.rows.slice(0, 6).map(r => esc(r.s.name)).join(', ')}${x.rows.length > 6 ? ` und ${x.rows.length - 6} weitere` : ''}</p>${off}
+        <button type="button" class="btn primary" data-action="kmAbgl" data-id="${esc(x.id)}">Prüfen und übernehmen</button></section>`;
+    }).join('');
+  }
+  async function kmAbglDialog(id) {
+    const x = kmAbgl().find(y => y.id === id);
+    if (!x) return toast('Hier fehlt nichts mehr.');
+    const art = { fehlt: 'fehlt hier', nt: 'hier: nicht mitgeschrieben', frage: 'schon eingetragen' };
+    // Nachschrift fragen, sobald es einen Anlass gibt – nicht, wenn noch die ganze Arbeit fehlt
+    const fragt = r => !!x.a || r.e.ns || r.e.war;
+    const vor = r => r.e.ns || r.e.war || r.art === 'nt' || r.art === 'frage' || !!(r.r && r.r.ns);
+    const frage = x.rows.some(fragt);
+    const res = await openModal({
+      title: abglText(x),
+      body: `<p><strong>${esc(x.main.titel)}</strong> · ${esc(clsLabel(x.c))} · ${fmtISO(x.main.datum, true)}</p>
+        <p class="muted small">${frage ? 'Stammt die Note aus der Nachschrift? Bitte je Kind prüfen. ' : ''}Ohne Haken bleibt ein Kind, wie es ist.</p>
+        <div class="abgl">${x.rows.map((r, i) => `<div class="abgl-row" data-i="${i}"><label class="abgl-kid"><input type="checkbox" checked><span><b>${esc(r.s.name)}</b><small>${r.art === 'anders' ? `hier: ${esc(r.r.label)}` : art[r.art]}</small></span></label>
+          <span class="res-chip ${valCls(gridValue(r.e.note))}">${esc(r.e.note)}</span>
+          ${fragt(r) ? `<div class="seg" role="group" aria-label="Nachschrift ${esc(r.s.name)}"><button type="button" data-ns="1" class="${vor(r) ? 'on' : ''}">Nachschrift</button><button type="button" data-ns="0" class="${vor(r) ? '' : 'on'}">regulär</button></div>` : ''}</div>`).join('')}</div>
+        ${x.ohne.length ? `<p class="muted small">Ohne Kind im Kurs: ${esc(x.ohne.join(', '))} – Kurs → Zahnrad → „Aus Kürzel-Tabelle übernehmen“.</p>` : ''}`,
+      mount: root => root.querySelectorAll('[data-ns]').forEach(b => b.addEventListener('click', () => b.parentNode.querySelectorAll('[data-ns]').forEach(y => y.classList.toggle('on', y === b)))),
+      actions: [{ label: 'Später', value: null }, { label: 'Ignorieren', value: 'ign' }, {
+        label: 'Übernehmen', cls: 'primary', run: root => {
+          const w = [...root.querySelectorAll('.abgl-row')].filter(y => y.querySelector('input').checked)
+            .map(y => ({ i: +y.dataset.i, ns: y.querySelector('[data-ns]') ? y.querySelector('[data-ns].on').dataset.ns === '1' : undefined }));
+          return w.length ? w : false;
+        }
+      }]
+    });
+    if (!res) return;
+    if (res === 'ign') {
+      const ids = x.rows.filter(r => r.art !== 'frage').map(r => abglKey(x.id, r.s.id, r.e.note)), q = x.rows.filter(r => r.r && r.r.nsq).map(r => r.r.id);
+      commit(d => {
+        if (!d.prefs) d.prefs = {};
+        d.prefs.kmabgl = { id: 'kmabgl', ids: [...new Set([...(d.prefs.kmabgl?.ids || []), ...ids])].slice(-400), updatedAt: now() };
+        for (const k of q) { const r = Object.assign({}, d.results[k], { updatedAt: now() }); delete r.nsq; d.results[k] = r; }
+      });
+      return toast('Wird für diese Noten nicht mehr gemeldet');
+    }
+    kmAbglApply(x, res);
+  }
+  function kmAbglApply(x, wahl) {
+    const t = now(), rows = wahl.map(w => Object.assign({ ns: w.ns }, { r: x.rows[w.i] }));
+    const neu = rows.filter(w => w.r.art !== 'frage');
+    if (neu.length) kmApply({
+      id: x.id, quelle: x.id, titel: x.main.titel, kurs: x.main.kurs, fach: x.main.fach, datum: x.main.datum, stand: t, nachschrift: false, teil: true,
+      ergebnisse: neu.map(w => Object.assign({ k: w.r.e.k, note: w.r.e.note, ns: !!(w.ns === undefined ? w.r.e.ns : w.ns) }, w.r.e.fokus ? { fokus: w.r.e.fokus } : {}))
+    }, x.c);
+    commit(d => {
+      for (const w of rows) {
+        const rid = (x.a ? x.a.id : 'km-' + x.id) + '|' + w.r.s.id, r = d.results[rid] && Object.assign({}, d.results[rid], { updatedAt: t });
+        if (!r) continue;
+        delete r.nsq; delete r.ns; delete r.nsQ; delete r.nsn;
+        const ns = w.ns === undefined ? !!w.r.e.ns : w.ns;
+        if (ns) Object.assign(r, { ns: true }, w.r.e.quelle ? { nsQ: w.r.e.quelle } : {}); else r.nsn = true;
+        d.results[rid] = r;
+      }
+    });
+    toast(neu.length ? `${plural(neu.length, 'Note', 'Noten')} übernommen` : 'Gespeichert');
+    render();
+    kmQuittung().catch(e => console.warn('Abgleich-Quittung:', e));
+  }
+  async function kmQuittung() { // Was steht hier? Nur Kürzel und Note, lesbar nur für den Klausurmanager mit seinem Sync-Schlüssel
+    const rk = S.device?.kmRk;
+    if (!rk || !S.data || !ghReady()) return;
+    const ign = S.data.prefs?.kmabgl?.ids || [], arbeiten = {};
+    for (const a of live(S.data.assessments).filter(a => a.km && !kmIsTest(a.km))) {
+      const kinder = {};
+      for (const s of studentsOf(a.classId)) {
+        if (!s.km) continue;
+        const r = resultOf(a.id, s.id), p = `${a.km}|${s.id}|`, i = ign.filter(k => k.startsWith(p)).pop();
+        if (i) kinder[s.km] = i.slice(p.length); else if (r) kinder[s.km] = r.value == null ? 'nt' : r.label; else kinder[s.km] = '';
+      }
+      arbeiten[a.km] = kinder;
+    }
+    const weg = Object.values(S.data.assessments).filter(a => a.deleted && /^km-/.test(a.id)).map(a => a.id.slice(3)).sort();
+    const key = JSON.stringify([rk, arbeiten, weg]);
+    if (S.device.abglLast === key) return;
+    const k = await crypto.subtle.importKey('raw', b64ToBytes(rk), 'AES-GCM', false, ['encrypt']), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, utf8(JSON.stringify({ format: 'nh-abgleich', v: 1, stand: now(), arbeiten, weg }))));
+    await GH.putText(S.device.gh, 'ausgang/abgleich.json', JSON.stringify({ iv: bytesToB64(iv), ct: bytesToB64(ct) }), 'Notenheft: Abgleich mit dem Klausurmanager');
+    S.device.abglLast = key; persistLocal();
   }
   async function kmShowCode() {
     if (!ghReady()) return toast('Bitte zuerst die Synchronisierung über GitHub einrichten (Mehr → Synchronisierung).', { error: true, ms: 6000 });
@@ -4287,12 +4481,13 @@
     persistLocal();
   }
   function kmMissingResults() {
-    const t = todayISO(), ign = S.data.prefs?.kmignore?.ids || [];
+    const t = todayISO(), ign = S.data.prefs?.kmignore?.ids || [], abgl = new Set(kmAbgl().map(x => x.id));
     return (S.device.ewhCat?.list || []).filter(e => {
       if (e.ns || ign.includes(e.id)) return false;
       const m = e.fertig.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
       if (!m || diffDays(`${m[3]}-${pad(+m[2])}-${pad(+m[1])}`, t) < 1) return false;
       const a = S.data.assessments['km-' + e.id];
+      if (abgl.has(e.id)) return false;
       return !(a && !a.deleted) && !kmPendingList().some(p => p.id === e.id);
     });
   }
@@ -7225,6 +7420,7 @@
     planZuordnen() { kmPlanAsk(S.device.planLast); },
     pushOn() { pushEnable(); },
     kmAsk(d) { kmAskDialog(d.eid); },
+    kmAbgl(d) { kmAbglDialog(d.id); },
     calHide(d) {
       const list = S.data.prefs?.calhide?.titles || CAL_HIDE_DEFAULT;
       if (!d.t) return;
@@ -7473,5 +7669,5 @@
   render();
 
   if (location.hash === '#test') window.__nh = { S, Vault, mergeData, canon, syncNow, lock, lessonsOn, courseStats, examInfo, buildImport, readXlsx, Passkey, calc, termsFor, termCfg, vocabLabel, gridLabel, gridValue, toPoints, warnInfo, render, liveEntries, dedupeEntries,
-    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
+    emptyData, defaultDevice, commit, addStudentsTo, hydrateNames, kmEnsureKey, kmDecrypt, kmCheck, kmProcess, kmApply, kmStandCheck, kmStandMerge, kmAbgl, kmAbglAlle, kmAbglDialog, kmNsVerknuepfen, kmQuittung, setResult, resultOf, kmFindClass, kmInbox, kmPendingList, kmRetryPending, kmShowCode, importKuerzel, namesFromKuerzel, C, A, examsRequired, examsLeft, missingOverview, heuteCounts, todoReminders, kmMissingResults, pcExport, kmEncryptFor, kmImportText, planExport, weeklyGradeTodo, nsTodoSync, weekHasLessons, lessonWeek, rangeFor, rangeOptions, nameKey, studentsOf, kmOrderCheck, kmOrderApply, kmCalCheck, kmCalApply, calItemsOn, calDone, terminReminders, calReminders, calRemDialog, wvReminders, wvDue, wvSnooze, wvDialog, remAt, periodsInTime, editEvent, overviewTable, untisDay, untisFremd, pushStatus, pushStatusWrite, GH, printSheet, notenExportSheets, xlsxBlob, zeugnisSicherungTodo, ausOffen, isNebenaufsicht, untisAuswerten, maAntragDaten, maAntragTodo, maSollTag, examTodos, regelAusfall, calcRaw, schoolWeeks, takeoverOf, priorShare, priorSomiOf, priorKey, editAssessment, priorSomiDialog };
 })();

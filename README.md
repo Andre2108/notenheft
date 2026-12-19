@@ -1,6 +1,12 @@
-# Notenheft 7.8.0 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.9.0 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
+
+## Neu in Version 7.9 – Abgleich mit dem Klausurmanager
+
+- **Automatischer Suchlauf:** Korrektur-App und PC melden (verschlüsselt, nur Kürzel), welche Arbeiten korrigiert sind. Fehlt hier eine Note oder weicht sie ab, steht das auf der Startseite, unter Arbeiten/Klausuren und in der Arbeit. Übernommen wird erst nach „Prüfen und übernehmen“.
+- **Nachschriften:** Beim Übernehmen fragt das Notenheft je Kind, ob die Note aus der Nachschrift stammt, und kennzeichnet sie. Eigene Nachschrift-Arbeiten werden von selbst mit der Originalarbeit verknüpft. Wer nach „nicht mitgeschrieben“ von Hand eine Note bekommt, wird ebenfalls nachgefragt.
+- **Hinweis in beiden Apps:** Das Notenheft schickt eine verschlüsselte Quittung zurück; der Klausurmanager zeigt daraufhin „Fehlt im Notenheft“.
 
 ## Neu in Version 7.8 – Gewichtung, Präsentationen, mündliche Einzelnoten
 
