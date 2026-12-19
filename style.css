@@ -1937,6 +1937,9 @@ body.ksearching .main { padding-bottom: 70vh; }
 .ov-noten.ov-wide td { padding-top: 5px; padding-bottom: 5px; }
 .ov-noten.ov-wide .avg { min-width: 46px; }
 .ov-noten.ov-wide .ov-weg { white-space: nowrap; line-height: 1.25; }
+.ov-old { background: rgba(0, 0, 0, .025); }
+.ov-old[hidden], .ov-w[hidden] { display: none; }
+.ov-old button { font-size: 12px; line-height: 1.2; text-align: right; color: var(--accent); cursor: pointer; }
 .tw-bar { position: sticky; bottom: 0; z-index: 5; overflow-x: scroll; overflow-y: hidden; background: var(--bg); }
 .tw-bar > div { height: 1px; }
 .tw-bar[hidden] { display: none; }

@@ -1744,6 +1744,7 @@
       const tb = w.querySelector('table'), head = tb.tHead, bar = w.nextElementSibling;
       const pc = matchMedia('(min-width: 860px)').matches;
       w.classList.remove('fits');
+      weeksFit(w, tb, pc);
       const fits = pc && tb.offsetWidth <= w.clientWidth + 1;
       w.classList.toggle('fits', fits);
       bar.hidden = !pc || fits;
@@ -1755,6 +1756,31 @@
       }
       head.style.transform = '';
       if (!bar.hidden) tableHead();
+    }
+  }
+  // Wird die Notenübersicht zu breit, rücken die ältesten Wochen in eine Spalte mit ihrem Schnitt zusammen
+  function weeksFit(w, tb, pc) {
+    const alt = tb.querySelectorAll('.ov-old'), ths = [...tb.querySelectorAll('thead .ov-w')];
+    if (!alt.length) return;
+    const zeilen = [...tb.rows].map(r => [...r.querySelectorAll('.ov-w')]);
+    const zeige = n => { alt.forEach(x => { x.hidden = !n; }); zeilen.forEach(z => z.forEach((x, i) => { x.hidden = i < n; })); };
+    zeige(0);
+    if (!pc || S.ovAllWk) return;
+    const max = ths.length - 4; // die letzten vier Wochen bleiben immer einzeln
+    const fuellen = n => {
+      alt[0].firstElementChild.innerHTML = `KW ${ths[0].dataset.kw}–${ths[n - 1].dataset.kw}<small>${n} Wochen Ø ▸</small>`;
+      const je = [...tb.tBodies[0].rows].map(r => {
+        const g = [...r.querySelectorAll('.ov-w')].slice(0, n).map(x => (x.dataset.g || '').split(',').filter(Boolean).map(Number)).filter(x => x.length);
+        const a = !g.length ? null : mean(S.data.settings.weighting === 'woche' ? g.map(mean) : g.flat());
+        r.querySelector('.ov-old').innerHTML = a == null ? '' : `<span class="avg ${avgCls(a)}">${avgText(a)}</span>`;
+        return a;
+      }).filter(x => x != null);
+      tb.tFoot.querySelector('.ov-old').textContent = je.length ? avgText(mean(je)) : '';
+    };
+    let n = 0;
+    while (tb.offsetWidth > w.clientWidth + 1 && n < max) {
+      n = Math.min(max, Math.max(2, n + Math.max(1, Math.floor((tb.offsetWidth - w.clientWidth) / 60))));
+      fuellen(n); zeige(n);
     }
   }
   function tableHead() {
@@ -3224,8 +3250,8 @@
     const colAvg = k => { const v = rows.map(r => r.cr?.[k]).filter(x => x != null); return avgText(v.length ? mean(v) : null); };
     // mündliche Einzelnoten: eine Spalte je Woche, darin jede Note einzeln
     const { weeks, cells } = openS && cls ? matrixCells(entriesOf(cls.id, from, to)) : { weeks: [], cells: new Map() };
-    const mTd = (w, s) => `<td class="num ov-sub ov-m">${(cells.get(s.id + '|' + w) || []).slice().sort(byDate).map(e => `<span class="mcell ${e.kind === 'note' ? 'g' + e.grade : 'f'}" title="${esc(`${labelEntry(e)} · ${WD[wdOf(e.date)]} ${fmtISO(e.date)}${e.note ? ' · ' + e.note : ''}`)}">${e.kind === 'note' ? e.grade : e.kind === 'fehlte' ? 'f' : '–'}</span>`).join('')}</td>`;
-    const mAvg = w => { const v = rows.flatMap(({ s }) => (cells.get(s.id + '|' + w) || []).filter(e => e.kind === 'note' && e.grade).map(e => e.grade)); return `<td class="num ov-sub">${v.length ? avgText(mean(v), 1) : ''}</td>`; };
+    const mTd = (w, s) => `<td class="num ov-sub ov-m ov-w" data-g="${(cells.get(s.id + '|' + w) || []).filter(e => e.kind === 'note' && e.grade).map(e => e.grade).join()}">${(cells.get(s.id + '|' + w) || []).slice().sort(byDate).map(e => `<span class="mcell ${e.kind === 'note' ? 'g' + e.grade : 'f'}" title="${esc(`${labelEntry(e)} · ${WD[wdOf(e.date)]} ${fmtISO(e.date)}${e.note ? ' · ' + e.note : ''}`)}">${e.kind === 'note' ? e.grade : e.kind === 'fehlte' ? 'f' : '–'}</span>`).join('')}</td>`;
+    const mAvg = w => { const v = rows.flatMap(({ s }) => (cells.get(s.id + '|' + w) || []).filter(e => e.kind === 'note' && e.grade).map(e => e.grade)); return `<td class="num ov-sub ov-w">${v.length ? avgText(mean(v), 1) : ''}</td>`; };
     const sCols = openS ? [...tests, ...praes] : [], wCols = openW ? arbeiten : [];
     const anz = [tests.length ? plural(tests.length, 'Test', 'Tests') : '', praes.length ? plural(praes.length, 'Präsentation', 'Präsentationen') : ''].filter(Boolean).join(' · ');
     const weg = cr => cr ? somiWeg(cr, cls) : '';
@@ -3233,18 +3259,19 @@
       ${cls && (tests.length || praes.length) ? `<p class="muted small">SoMi = ${gewText(cls, praes.length > 0)}. Was ein Kind nicht hat, zählt bei ihm nicht – der Anteil geht an mündlich. <button type="button" class="link in-text" data-action="courseTab" data-tab="gewichtung">Gewichtung ändern</button></p>` : ''}
       ${openS && !weeks.length && !sCols.length ? '<p class="muted small">Im gewählten Zeitraum gibt es noch keine SoMi-Noten.</p>' : ''}
       ${openW && !arbeiten.length ? '<p class="muted small">Im gewählten Zeitraum gibt es keine Klassenarbeiten/Klausuren.</p>' : ''}
+      ${weeks.length && S.ovAllWk ? '<p class="muted small ov-allwk">Alle Wochen einzeln. <button type="button" class="link in-text" data-action="ovAllWk">Ältere Wochen zusammenfassen</button></p>' : ''}
       <div class="table-wrap tw-fix"><table class="ov ov-noten ${weeks.length || sCols.length || wCols.length ? 'ov-wide' : ''}">
-      <thead><tr>${th('name', 'Name')}${weeks.map(w => `<th class="num ov-sub" title="mündliche Noten der Woche ab ${fmtISO(w, true)}"><span>KW ${isoWeek(parseISO(w))}</span><small>${fmtISO(w)}</small></th>`).join('')}${th('avg', 'mündl. Ø', `num ${weeks.length ? 'ov-grp' : ''}`)}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Tests + Präsentationen, gewichtet">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
+      <thead><tr>${th('name', 'Name')}${weeks.length ? `<th class="num ov-sub ov-old" hidden><button type="button" data-action="ovAllWk" title="ältere Wochen einzeln zeigen"></button></th>` : ''}${weeks.map(w => `<th class="num ov-sub ov-w" data-kw="${isoWeek(parseISO(w))}" title="mündliche Noten der Woche ab ${fmtISO(w, true)}"><span>KW ${isoWeek(parseISO(w))}</span><small>${fmtISO(w)}</small></th>`).join('')}${th('avg', 'mündl. Ø', `num ${weeks.length ? 'ov-grp' : ''}`)}${sCols.map(aTh).join('')}<th class="num ${openS ? 'ov-grp' : ''}" title="SoMi = mündlich + Tests + Präsentationen, gewichtet">SoMi</th>${wCols.map(aTh).join('')}<th class="num ${openW ? 'ov-grp' : ''}" title="Klassenarbeiten/Klausuren inkl. mündlicher Prüfung, gewichtet">schriftl.</th><th class="num" title="letzte 4 Wochen gegenüber davor">Tendenz</th></tr></thead>
       <tbody>${rows.map(({ s, st, cr }) => `<tr data-action="studentDetail" data-sid="${s.id}" tabindex="0">
         <td>${esc(s.name)}</td>
-        ${weeks.map(w => mTd(w, s)).join('')}
+        ${weeks.length ? '<td class="num ov-old" hidden></td>' : ''}${weeks.map(w => mTd(w, s)).join('')}
         <td class="num ${weeks.length ? 'ov-grp' : ''}"><span class="avg ${avgCls(st.avg)}">${avgText(st.avg)}</span></td>
         ${sCols.map(a => aTd(a, s)).join('')}
         <td class="num ${openS ? 'ov-grp' : ''}" title="${weg(cr)}">${cr?.somi != null ? avgText(cr.somi) : '–'}${openS && weg(cr) ? `<small class="ov-weg">${weg(cr).replace(/ \+ /g, '<br>+ ')}</small>` : ''}</td>
         ${wCols.map(a => aTd(a, s)).join('')}
         <td class="num ${openW ? 'ov-grp' : ''}">${cr?.schr != null ? avgText(cr.schr) : '–'}</td>
         <td class="num">${trendHtml(st.trend)}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Kursschnitt</td>${weeks.map(mAvg).join('')}<td class="num ${weeks.length ? 'ov-grp' : ''}">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Kursschnitt</td>${weeks.length ? '<td class="num ov-old" hidden></td>' : ''}${weeks.map(mAvg).join('')}<td class="num ${weeks.length ? 'ov-grp' : ''}">${avgText(avgs.length ? mean(avgs) : null)}</td>${sCols.map(aAvg).join('')}<td class="num ${openS ? 'ov-grp' : ''}">${colAvg('somi')}</td>${wCols.map(aAvg).join('')}<td class="num ${openW ? 'ov-grp' : ''}">${colAvg('schr')}</td><td></td></tr></tfoot>
     </table></div><div class="tw-bar" hidden><div></div></div>`;
   }
   function matrixCells(ents) {
@@ -7380,6 +7407,7 @@
     cardNext() { S.cardStay = null; if (S.cardIdx < cardList().length) { S.cardIdx++; render(); } },
     cardRestart() { S.cardStay = null; S.cardIdx = 0; render(); },
     ovTab(d) { S.ovTab = d.tab; render(); },
+    ovAllWk() { S.ovAllWk = !S.ovAllWk; render(); },
     ovOpen(d) { if (d.k === 'somi') S.ovOpenSomi = !S.ovOpenSomi; else S.ovOpenSchr = !S.ovOpenSchr; render(); },
     ovSort(d) { S.ovSort = d.k; render(); },
     studentDetail(d) { S.detailFrom = S.notenTab === 'uebersicht' ? null : S.notenTab; S.notenTab = 'uebersicht'; S.detailStudent = d.sid; render(); window.scrollTo(0, 0); },
