@@ -1,7 +1,7 @@
 /*! Notenheft 7.8 – Stundenplan, Termine & mündliche Noten, Ende-zu-Ende-verschlüsselt. MIT-Lizenz. */
 'use strict';
 (() => {
-  const APP_VERSION = '7.10.1';
+  const APP_VERSION = '7.10.2';
   const LS_VAULT = 'notenheft.vault.v1';
   const LS_UI = 'notenheft.ui.v2';
   const LS_PASSKEY = 'notenheft.passkey.v1';
@@ -4764,14 +4764,22 @@
     // deshalb nur aus dem Blatt des Kurses benennen, nie tabellenweit.
     const nm = S.device.names || (S.device.names = {});
     let n = 0;
-    const ohneBlatt = [];
+    const ohneBlatt = [], neuKm = [];
     for (const c of classesSorted()) {
       const sts = studentsOf(c.id).filter(s => s.km);
       if (!sts.length) continue;
       const bn = kursBlatt(c, Object.keys(tables)), blatt = bn ? tables[bn] : null;
       if (!blatt) { if (sts.some(s => !hasLocalName(s))) ohneBlatt.push(clsLabel(c)); continue; }
+      const da = new Set(sts.map(s => s.km)), gehoert = (s, r) => !nm[s.id] || nm[s.id] === fullKidName(r) || !!matchStudent(r.first, r.last, [s]);
       for (const s of sts) {
-        const r = blatt.get(s.km), alt = nm[s.id];
+        let r = blatt.get(s.km);
+        // Kürzel fehlt in der Tabelle oder gehört dort einem anderen Kind (z. B. zwei Kinder mit „JS“, eines heißt inzwischen „JAS“):
+        // Passt der Name zu genau einer Zeile, deren Kürzel hier noch niemand hat, bekommt das Kind dieses Kürzel
+        if (!r || !gehoert(s, r)) {
+          const frei = [...blatt.values()].filter(x => !da.has(x.km) && hasLocalName(s) && matchStudent(x.first, x.last, [s]));
+          if (frei.length === 1) { r = frei[0]; da.add(r.km); neuKm.push([s.id, r.km]); }
+        }
+        const alt = nm[s.id];
         if (!r || alt === fullKidName(r)) continue;
         // Steht das Kürzel in der Tabelle inzwischen bei einem ganz anderen Namen (Tausch), bleibt der Name – sonst hingen die Noten am falschen Kind
         if (alt && !matchStudent(r.first, r.last, [s]) && normName(alt).split(' ')[0] !== normName(r.first).split(' ')[0]) continue;
@@ -4779,6 +4787,7 @@
       }
     }
     S.device.kzVoll = true;
+    if (neuKm.length) commit(d => { for (const [id, km] of neuKm) d.students[id] = kmKzNeu(d.students[id], km); });
     if (n) hydrateNames();
     if (n || !still) render();
     persistLocal();
@@ -4805,7 +4814,7 @@
     const f = await h.getFile();
     await namesFromKuerzel(f);
     if (!S.device.kzVoll) return;
-    S.device.kzStand = f.lastModified; persistLocal();
+    S.device.kzStand = f.lastModified + '|' + APP_VERSION; persistLocal();
     try { await kzSpeicher('readwrite', s => s.put(h, 'kuerzel')); } catch (e) { console.warn('Kürzel-Tabelle merken:', e); }
   }
   let kzLiest = false;
@@ -4819,9 +4828,10 @@
       if (p === 'prompt' && fragen && missingNames()) p = await h.requestPermission({ mode: 'read' });
       if (p !== 'granted' || !S.data) return;
       const f = await h.getFile();
-      if (f.lastModified === S.device.kzStand && !missingNames()) return;
+      const stand = f.lastModified + '|' + APP_VERSION; // nach einem Update einmal neu lesen
+      if (stand === S.device.kzStand && !missingNames()) return;
       await namesFromKuerzel(f, { still: true });
-      if (S.data) { S.device.kzStand = f.lastModified; persistLocal(); }
+      if (S.data) { S.device.kzStand = stand; persistLocal(); }
     } catch (e) { console.warn('Kürzel-Tabelle lesen:', e); } finally { kzLiest = false; }
   }
   // Tabellenblatt eines Kurses: „Q2“ (Deutsch, GK) → „Q2-D-GK“, „05d“ → „5d“. Stufe/Klasse muss passen, bei mehreren entscheiden Fach und GK/LK.

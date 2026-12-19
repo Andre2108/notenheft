@@ -1,4 +1,4 @@
-# Notenheft 7.10.1 – Stundenplan, Termine & Noten, verschlüsselt
+# Notenheft 7.10.2 – Stundenplan, Termine & Noten, verschlüsselt
 
 Eine Web-App (PWA) für iPhone und Windows-Laptop: Stundenplan mit Heute-Ansicht, Prüfungs-Countdown, Unterrichtsausfälle und Ferien – kombiniert mit der schnellen Erfassung mündlicher Noten (1–6).
 
